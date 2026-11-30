@@ -1,0 +1,824 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#1748c7">
+  <meta name="color-scheme" content="light">
+  <title>Count 통합 데모</title>
+  <style>
+    :root {
+      --brand:#1748c7;
+      --brand2:#3267e3;
+      --bg:#f4f7fb;
+      --card:#fff;
+      --text:#152033;
+      --muted:#697386;
+      --line:#dfe5ee;
+      --good:#148653;
+      --warn:#b86a00;
+      --bad:#c93535;
+      --shadow:0 7px 24px rgba(27,46,94,.08);
+      --safe-top:env(safe-area-inset-top,0px);
+      --safe-bottom:env(safe-area-inset-bottom,0px);
+    }
+    *{box-sizing:border-box}
+    html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font-family:Arial,"Noto Sans KR",sans-serif}
+    body{overscroll-behavior:none}
+    button,input,select,textarea{font:inherit}
+    button,a{touch-action:manipulation}
+    button{cursor:pointer}
+    .app{max-width:720px;min-height:100vh;margin:auto;background:var(--bg);padding-bottom:calc(74px + var(--safe-bottom))}
+    .top{
+      position:sticky;top:0;z-index:20;
+      padding:calc(14px + var(--safe-top)) 17px 14px;
+      background:linear-gradient(135deg,#123ca8,var(--brand2));color:white;
+      box-shadow:0 3px 14px rgba(23,72,199,.25)
+    }
+    .top-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    .brand{font-size:21px;font-weight:800;letter-spacing:-.5px}
+    .top small{display:block;margin-top:3px;color:#dce6ff}
+    .role-btn{min-height:40px;border:1px solid rgba(255,255,255,.45);border-radius:12px;background:rgba(255,255,255,.13);color:white;padding:8px 12px;font-weight:700}
+    .screen{padding:17px}
+    .hero{border-radius:20px;padding:20px;color:white;background:linear-gradient(145deg,#1748c7,#4a79ee);box-shadow:var(--shadow)}
+    .hero h1{font-size:23px;margin:0 0 7px}
+    .hero p{margin:0;color:#e8eeff;line-height:1.5}
+    .role-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:20px}
+    .role-card{border:0;border-radius:18px;background:white;box-shadow:var(--shadow);padding:20px 12px;text-align:left;color:var(--text)}
+    .role-card b{display:block;font-size:18px;margin:10px 0 4px}
+    .role-card span{font-size:13px;color:var(--muted);line-height:1.45}
+    .role-icon{display:grid;place-items:center;width:46px;height:46px;border-radius:15px;background:#eaf0ff;color:var(--brand);font-size:23px}
+    .section-title{display:flex;align-items:center;justify-content:space-between;margin:19px 0 10px}
+    .section-title h2{font-size:18px;margin:0}
+    .section-title span{font-size:13px;color:var(--muted)}
+    .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .metric,.card{background:var(--card);border:1px solid #edf0f5;border-radius:17px;box-shadow:var(--shadow)}
+    .metric{padding:15px}
+    .metric small{color:var(--muted)}
+    .metric strong{display:block;font-size:20px;margin-top:7px;font-variant-numeric:tabular-nums}
+    .card{padding:16px;margin-bottom:10px}
+    .card.tap{cursor:pointer}
+    .card.tap:active{transform:scale(.99);background:#fafbff}
+    .row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    .grow{flex:1;min-width:0}
+    .title{font-weight:750}
+    .sub{font-size:13px;color:var(--muted);margin-top:5px;line-height:1.45}
+    .amount{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+    .badge{display:inline-block;border-radius:999px;padding:5px 9px;font-size:12px;font-weight:700;white-space:nowrap}
+    .blue{background:#e8efff;color:#1748c7}
+    .green{background:#e2f6ec;color:#087346}
+    .amber{background:#fff1d8;color:#9c5900}
+    .red{background:#ffe6e6;color:#b82222}
+    .gray{background:#eef1f5;color:#566173}
+    .dot{width:10px;height:10px;border-radius:50%;background:var(--good);box-shadow:0 0 0 4px #ddf5ea}
+    .dot.off{background:#8d96a6;box-shadow:0 0 0 4px #edf0f4}
+    .btn{display:flex;align-items:center;justify-content:center;min-height:49px;width:100%;border:0;border-radius:13px;padding:12px 16px;font-weight:750;text-decoration:none}
+    .primary{background:var(--brand);color:white}
+    .secondary{background:#e9efff;color:var(--brand)}
+    .outline{background:white;color:var(--text);border:1px solid var(--line)}
+    .danger{background:#fff;color:var(--bad);border:1px solid #f2bcbc}
+    .btn:disabled{opacity:.5}
+    .actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}
+    label{display:block;font-size:13px;font-weight:700;margin:15px 0 7px}
+    input,select,textarea{width:100%;border:1px solid var(--line);border-radius:12px;background:white;padding:13px;color:var(--text);outline:none}
+    input:focus,select:focus,textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px #dce6ff}
+    textarea{min-height:100px;resize:vertical}
+    .nav{
+      position:fixed;bottom:0;left:50%;transform:translateX(-50%);z-index:25;
+      width:min(720px,100%);display:flex;background:white;border-top:1px solid var(--line);
+      padding-bottom:var(--safe-bottom);box-shadow:0 -5px 20px rgba(20,32,60,.08)
+    }
+    .nav button{flex:1;min-height:64px;border:0;background:white;color:var(--muted);font-size:12px;padding:8px 2px}
+    .nav button b{display:block;font-size:19px;margin-bottom:3px}
+    .nav button.active{color:var(--brand);font-weight:800}
+    .back{border:0;background:transparent;color:white;padding:8px 8px 8px 0;font-size:20px}
+    .empty{text-align:center;padding:34px 15px;color:var(--muted)}
+    .timeline{border-left:2px solid #d9e2f5;margin:13px 0 0 8px;padding-left:17px}
+    .timeline div{position:relative;margin-bottom:18px}
+    .timeline div:before{content:"";position:absolute;width:10px;height:10px;border-radius:50%;background:var(--brand);left:-23px;top:3px}
+    .timeline b{font-size:14px}
+    .timeline p{font-size:12px;color:var(--muted);margin:4px 0}
+    .notice{border-radius:12px;padding:12px 14px;background:#fff5dc;color:#805000;font-size:13px;line-height:1.45;margin-bottom:12px}
+    .toast{position:fixed;z-index:99;left:50%;bottom:92px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 34px);background:#152033;color:white;padding:12px 17px;border-radius:12px;box-shadow:var(--shadow);animation:toast .2s ease}
+    @keyframes toast{from{opacity:0;transform:translate(-50%,10px)}}
+    .modal{position:fixed;z-index:80;inset:0;background:rgba(9,19,40,.48);display:grid;align-items:end}
+    .sheet{width:min(720px,100%);max-height:88vh;overflow:auto;margin:auto;background:white;border-radius:23px 23px 0 0;padding:20px 17px calc(20px + var(--safe-bottom))}
+    .sheet h2{margin:0 0 8px}
+    .sheet-handle{width:42px;height:5px;border-radius:9px;background:#ccd2dd;margin:-8px auto 16px}
+    .line{height:1px;background:var(--line);margin:14px 0}
+    .kv{display:grid;grid-template-columns:110px 1fr;gap:9px;font-size:14px;margin:8px 0}
+    .kv span:first-child{color:var(--muted)}
+    .tab-row{display:flex;gap:8px;overflow:auto;margin:14px 0}
+    .chip{border:1px solid var(--line);background:white;border-radius:999px;padding:8px 12px;white-space:nowrap}
+    .chip.on{background:var(--brand);border-color:var(--brand);color:white}
+    @media(max-width:380px){.screen{padding:13px}.role-grid{grid-template-columns:1fr}.grid2{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div id="app" class="app"></div>
+
+  <script>
+    "use strict";
+
+    const STORAGE_KEY = "count-demo-v1";
+
+    const initialState = () => ({
+      role: null,
+      route: "home",
+      selectedId: null,
+      technician: {
+        name: "김민수 기사",
+        organisation: "카운트 서비스 서울",
+        jobs: [
+          {
+            id: "JOB-2401",
+            time: "09:30",
+            customer: "한빛디자인",
+            address: "서울 마포구 월드컵북로 21",
+            phone: "02-1234-5678",
+            device: "Canon iR ADV C3530",
+            serial: "CN3530-88421",
+            symptom: "인쇄 시 검은 줄이 반복해서 나타남",
+            priority: "긴급",
+            status: "배정",
+            counter: "128450",
+            note: "방문 전 담당자에게 연락",
+            report: null
+          },
+          {
+            id: "JOB-2402",
+            time: "13:00",
+            customer: "서울서점",
+            address: "서울 종로구 종로 84",
+            phone: "02-9876-1111",
+            device: "HP M72630",
+            serial: "HPM72-19287",
+            symptom: "용지 걸림이 하루 3회 이상 발생",
+            priority: "보통",
+            status: "진행 중",
+            counter: "89320",
+            note: "ADF와 급지 롤러 점검",
+            report: null
+          },
+          {
+            id: "JOB-2403",
+            time: "16:00",
+            customer: "마루회계법인",
+            address: "서울 영등포구 국제금융로 10",
+            phone: "02-555-2020",
+            device: "Samsung SL-X4250",
+            serial: "SLX42-66391",
+            symptom: "토너 교체 및 정기 점검",
+            priority: "보통",
+            status: "완료",
+            counter: "210884",
+            note: "",
+            report: {
+              action: "토너 교체, 내부 청소 및 테스트 출력 완료",
+              counterAfter: "210902",
+              parts: "검정 토너 1개",
+              signer: "박지영",
+              savedAt: "2026-11-30 16:42"
+            }
+          }
+        ],
+        outbox: []
+      },
+      customer: {
+        name: "한빛디자인",
+        devices: [
+          { id:"DV-1", model:"Canon iR ADV C3530", location:"3층 디자인실", online:true, counter:"128450", lastSeen:"방금 전" },
+          { id:"DV-2", model:"HP M72630", location:"1층 출력실", online:false, counter:"89320", lastSeen:"2시간 전" }
+        ],
+        invoices: [
+          {
+            id:"INV-202611",
+            number:"2026-11-00128",
+            month:"2026년 11월",
+            due:"2026-12-10",
+            status:"미납",
+            supply:118000,
+            vat:11800,
+            total:129800,
+            lines:[
+              ["기본 임대료",80000],
+              ["흑백 초과 사용료",24000],
+              ["컬러 초과 사용료",14000]
+            ]
+          },
+          {
+            id:"INV-202610",
+            number:"2026-10-00119",
+            month:"2026년 10월",
+            due:"2026-11-10",
+            status:"납부 완료",
+            supply:110000,
+            vat:11000,
+            total:121000,
+            lines:[
+              ["기본 임대료",80000],
+              ["흑백 초과 사용료",19000],
+              ["컬러 초과 사용료",11000]
+            ]
+          }
+        ],
+        services: [
+          {
+            id:"SR-3102",
+            deviceId:"DV-1",
+            device:"Canon iR ADV C3530",
+            symptom:"인쇄 시 검은 줄이 반복해서 나타남",
+            status:"기사 배정",
+            created:"2026-11-30 08:35",
+            timeline:[
+              ["접수 완료","2026-11-30 08:35"],
+              ["기사 배정 · 김민수 기사","2026-11-30 08:48"],
+              ["방문 예정 · 오늘 09:30","2026-11-30 08:49"]
+            ]
+          }
+        ],
+        notifications: [
+          { id:"N-1", title:"11월 청구서가 발행되었습니다", detail:"납부 금액 129,800원 · 12월 10일까지", read:false },
+          { id:"N-2", title:"A/S 기사가 배정되었습니다", detail:"김민수 기사 · 오늘 오전 9시 30분 방문 예정", read:false },
+          { id:"N-3", title:"장비 연결 상태를 확인해 주세요", detail:"HP M72630 장비가 2시간 동안 오프라인입니다", read:true }
+        ]
+      }
+    });
+
+    let state = loadState();
+    let toastTimer;
+
+    function loadState() {
+      try {
+        const value = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        return value && value.technician && value.customer ? value : initialState();
+      } catch {
+        return initialState();
+      }
+    }
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function money(n) {
+      return Number(n).toLocaleString("ko-KR") + "원";
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replaceAll("&","&amp;")
+        .replaceAll("<","&lt;")
+        .replaceAll(">","&gt;")
+        .replaceAll('"',"&quot;")
+        .replaceAll("'","&#039;");
+    }
+
+    function toast(message) {
+      clearTimeout(toastTimer);
+      document.querySelector(".toast")?.remove();
+      const el = document.createElement("div");
+      el.className = "toast";
+      el.textContent = message;
+      document.body.appendChild(el);
+      toastTimer = setTimeout(() => el.remove(), 2200);
+    }
+
+    function setRole(role) {
+      state.role = role;
+      state.route = "home";
+      state.selectedId = null;
+      saveState();
+      render();
+    }
+
+    function go(route, id = null) {
+      state.route = route;
+      state.selectedId = id;
+      saveState();
+      render();
+      scrollTo(0,0);
+    }
+
+    function resetDemo() {
+      if (!confirm("작성한 보고서와 접수 내역을 포함해 샘플 데이터를 초기화할까요?")) return;
+      const role = state.role;
+      state = initialState();
+      state.role = role;
+      saveState();
+      render();
+      toast("샘플 데이터를 초기화했습니다");
+    }
+
+    function topBar(title, back = false) {
+      return `
+        <header class="top">
+          <div class="top-row">
+            <div style="display:flex;align-items:center;gap:8px">
+              ${back ? `<button class="back" onclick="go('home')" aria-label="뒤로">‹</button>` : ""}
+              <div>
+                <div class="brand">${escapeHtml(title)}</div>
+                <small>${state.role === "tech" ? "기사 모드 · 데모 데이터" : state.role === "customer" ? "고객 모드 · 데모 데이터" : "백엔드 없는 독립 실행 데모"}</small>
+              </div>
+            </div>
+            ${state.role ? `<button class="role-btn" onclick="state.role=null;state.route='home';saveState();render()">역할 변경</button>` : ""}
+          </div>
+        </header>`;
+    }
+
+    function nav() {
+      if (!state.role || ["job","report","invoice","serviceDetail","serviceNew"].includes(state.route)) return "";
+      const tech = state.role === "tech";
+      const tabs = tech
+        ? [["home","⌂","오늘"],["outbox","⇅","대기열"],["settings","⚙","설정"]]
+        : [["home","⌂","홈"],["invoices","▤","청구서"],["services","⌕","A/S"],["notifications","●","알림"],["settings","⚙","설정"]];
+      return `<nav class="nav">${tabs.map(([route,icon,label]) =>
+        `<button class="${state.route===route?"active":""}" onclick="go('${route}')"><b>${icon}</b>${label}</button>`
+      ).join("")}</nav>`;
+    }
+
+    function render() {
+      const app = document.getElementById("app");
+      if (!state.role) {
+        app.innerHTML = roleScreen();
+        return;
+      }
+
+      let content = "";
+      if (state.role === "tech") content = techRoute();
+      else content = customerRoute();
+
+      app.innerHTML = content + nav();
+    }
+
+    function roleScreen() {
+      return `
+        ${topBar("Count 통합 데모")}
+        <main class="screen">
+          <section class="hero">
+            <h1>사용할 역할을 선택하세요</h1>
+            <p>로그인과 서버 연결 없이 모든 기능을 바로 체험할 수 있습니다. 변경 내용은 이 기기에만 저장됩니다.</p>
+          </section>
+          <div class="role-grid">
+            <button class="role-card" onclick="setRole('tech')">
+              <div class="role-icon">🔧</div>
+              <b>기사로 시작</b>
+              <span>오늘 일정, 작업 상세, 작업 보고서와 전송 대기열</span>
+            </button>
+            <button class="role-card" onclick="setRole('customer')">
+              <div class="role-icon">🏢</div>
+              <b>고객으로 시작</b>
+              <span>장비, 청구서, 데모 결제, A/S 접수와 알림</span>
+            </button>
+          </div>
+          <div class="notice" style="margin-top:18px">
+            이 앱의 결제와 전송 기능은 데모입니다. 실제 토스 결제, 서버 전송 또는 개인정보 처리는 발생하지 않습니다.
+          </div>
+        </main>`;
+    }
+
+    function techRoute() {
+      if (state.route === "job") return techJob();
+      if (state.route === "report") return techReport();
+      if (state.route === "outbox") return techOutbox();
+      if (state.route === "settings") return settingsScreen();
+      return techHome();
+    }
+
+    function techHome() {
+      const jobs = state.technician.jobs;
+      return `
+        ${topBar("오늘 일정")}
+        <main class="screen">
+          <section class="hero">
+            <h1>${escapeHtml(state.technician.name)}님</h1>
+            <p>오늘 배정 ${jobs.length}건 · 완료 ${jobs.filter(x=>x.status==="완료").length}건</p>
+          </section>
+          <div class="section-title"><h2>2026년 11월 30일</h2><span>서울 지역</span></div>
+          ${jobs.map(jobCard).join("")}
+        </main>`;
+    }
+
+    function jobCard(j) {
+      const cls = j.status === "완료" ? "green" : j.status === "진행 중" ? "blue" : "gray";
+      return `
+        <article class="card tap" onclick="go('job','${j.id}')">
+          <div class="row">
+            <div class="grow">
+              <div class="title">${escapeHtml(j.time)} · ${escapeHtml(j.customer)}</div>
+              <div class="sub">${escapeHtml(j.device)}<br>${escapeHtml(j.symptom)}</div>
+            </div>
+            <span class="badge ${cls}">${escapeHtml(j.status)}</span>
+          </div>
+          <div class="sub" style="margin-top:10px">${escapeHtml(j.address)}</div>
+        </article>`;
+    }
+
+    function selectedJob() {
+      return state.technician.jobs.find(x => x.id === state.selectedId);
+    }
+
+    function techJob() {
+      const j = selectedJob();
+      if (!j) return techHome();
+      return `
+        ${topBar("작업 상세",true)}
+        <main class="screen">
+          <section class="card">
+            <div class="row">
+              <div><div class="title">${escapeHtml(j.customer)}</div><div class="sub">${escapeHtml(j.id)} · ${escapeHtml(j.time)}</div></div>
+              <span class="badge ${j.priority==="긴급"?"red":"gray"}">${escapeHtml(j.priority)}</span>
+            </div>
+            <div class="line"></div>
+            <div class="kv"><span>주소</span><b>${escapeHtml(j.address)}</b></div>
+            <div class="kv"><span>연락처</span><b>${escapeHtml(j.phone)}</b></div>
+            <div class="actions">
+              <a class="btn outline" href="tel:${j.phone.replace(/[^0-9+]/g,"")}">전화</a>
+              <a class="btn outline" href="geo:0,0?q=${encodeURIComponent(j.address)}">길찾기</a>
+            </div>
+          </section>
+          <section class="card">
+            <div class="title">장비 정보</div>
+            <div class="kv"><span>모델</span><b>${escapeHtml(j.device)}</b></div>
+            <div class="kv"><span>일련번호</span><b>${escapeHtml(j.serial)}</b></div>
+            <div class="kv"><span>최근 카운터</span><b>${Number(j.counter).toLocaleString("ko-KR")}</b></div>
+          </section>
+          <section class="card">
+            <div class="title">접수 증상</div>
+            <p class="sub" style="font-size:15px;color:var(--text)">${escapeHtml(j.symptom)}</p>
+            ${j.note ? `<div class="notice" style="margin:10px 0 0">${escapeHtml(j.note)}</div>` : ""}
+          </section>
+          ${j.report ? `
+            <section class="card">
+              <div class="row"><div class="title">완료 보고서</div><span class="badge green">전송 완료</span></div>
+              <div class="kv"><span>조치</span><b>${escapeHtml(j.report.action)}</b></div>
+              <div class="kv"><span>작업 후</span><b>${escapeHtml(j.report.counterAfter)}</b></div>
+              <div class="kv"><span>부품</span><b>${escapeHtml(j.report.parts || "없음")}</b></div>
+              <div class="kv"><span>서명자</span><b>${escapeHtml(j.report.signer || "-")}</b></div>
+            </section>` : `
+            <button class="btn primary" onclick="startAndReport('${j.id}')">${j.status==="진행 중"?"작업 보고서 작성":"작업 시작"}</button>`}
+        </main>`;
+    }
+
+    function startAndReport(id) {
+      const job = state.technician.jobs.find(x => x.id === id);
+      job.status = "진행 중";
+      saveState();
+      go("report", id);
+    }
+
+    function techReport() {
+      const j = selectedJob();
+      if (!j) return techHome();
+      return `
+        ${topBar("작업 보고서",true)}
+        <main class="screen">
+          <div class="notice">제출한 보고서는 먼저 기기 대기열에 저장됩니다. 데모 전송 버튼을 누르면 완료 처리됩니다.</div>
+          <form onsubmit="saveReport(event)">
+            <section class="card">
+              <div class="title">${escapeHtml(j.customer)} · ${escapeHtml(j.device)}</div>
+              <label for="counterAfter">작업 후 카운터</label>
+              <input id="counterAfter" name="counterAfter" inputmode="numeric" pattern="[0-9]*" value="${escapeHtml(j.counter)}" required>
+              <label for="action">조치 내용</label>
+              <textarea id="action" name="action" placeholder="점검 및 조치 내용을 입력하세요" required></textarea>
+              <label for="parts">사용 부품</label>
+              <input id="parts" name="parts" placeholder="예: 급지 롤러 1개">
+              <label for="signer">고객 확인자</label>
+              <input id="signer" name="signer" placeholder="고객 담당자 이름">
+            </section>
+            <button class="btn primary" type="submit">대기열에 저장</button>
+          </form>
+        </main>`;
+    }
+
+    function saveReport(event) {
+      event.preventDefault();
+      const j = selectedJob();
+      const data = new FormData(event.target);
+      const counterAfter = String(data.get("counterAfter") || "").replace(/\D/g,"");
+      if (!counterAfter) return toast("작업 후 카운터를 입력하세요");
+      if (BigInt(counterAfter) < BigInt(j.counter)) return toast("작업 후 카운터가 이전보다 작습니다");
+
+      const report = {
+        id:"REPORT-" + Date.now(),
+        jobId:j.id,
+        customer:j.customer,
+        action:String(data.get("action") || ""),
+        counterAfter,
+        parts:String(data.get("parts") || ""),
+        signer:String(data.get("signer") || ""),
+        savedAt:new Date().toLocaleString("ko-KR")
+      };
+
+      state.technician.outbox.unshift(report);
+      j.status = "보고 대기";
+      saveState();
+      go("outbox");
+      toast("보고서를 대기열에 저장했습니다");
+    }
+
+    function techOutbox() {
+      const items = state.technician.outbox;
+      return `
+        ${topBar("전송 대기열")}
+        <main class="screen">
+          <div class="notice">백엔드가 없는 데모이므로 “모두 전송”은 기기 내부 상태만 완료로 변경합니다.</div>
+          ${items.length ? `
+            <button class="btn primary" onclick="sendAllReports()">데모로 모두 전송</button>
+            <div style="height:12px"></div>
+            ${items.map(x => `
+              <article class="card">
+                <div class="row"><div class="title">${escapeHtml(x.customer)}</div><span class="badge amber">전송 대기</span></div>
+                <div class="sub">${escapeHtml(x.action)}</div>
+                <div class="sub">${escapeHtml(x.savedAt)}</div>
+              </article>`).join("")}
+          ` : `<div class="empty">전송 대기 중인 보고서가 없습니다.</div>`}
+        </main>`;
+    }
+
+    function sendAllReports() {
+      if (!state.technician.outbox.length) return;
+      state.technician.outbox.forEach(report => {
+        const job = state.technician.jobs.find(x => x.id === report.jobId);
+        if (job) {
+          job.status = "완료";
+          job.counter = report.counterAfter;
+          job.report = {
+            action:report.action,
+            counterAfter:report.counterAfter,
+            parts:report.parts,
+            signer:report.signer,
+            savedAt:report.savedAt
+          };
+        }
+      });
+      state.technician.outbox = [];
+      saveState();
+      render();
+      toast("모든 보고서를 데모 전송했습니다");
+    }
+
+    function customerRoute() {
+      if (state.route === "invoices") return invoiceList();
+      if (state.route === "invoice") return invoiceDetail();
+      if (state.route === "services") return serviceList();
+      if (state.route === "serviceDetail") return serviceDetail();
+      if (state.route === "serviceNew") return serviceNew();
+      if (state.route === "notifications") return notifications();
+      if (state.route === "settings") return settingsScreen();
+      return customerHome();
+    }
+
+    function customerHome() {
+      const c = state.customer;
+      const unpaid = c.invoices.filter(x=>x.status==="미납").reduce((a,x)=>a+x.total,0);
+      return `
+        ${topBar("Count")}
+        <main class="screen">
+          <section class="hero">
+            <h1>${escapeHtml(c.name)}</h1>
+            <p>장비와 청구 내역을 한곳에서 확인하세요.</p>
+          </section>
+          <div class="section-title"><h2>이용 현황</h2></div>
+          <div class="grid2">
+            <div class="metric"><small>이번 달 예상 요금</small><strong>${money(132400)}</strong></div>
+            <div class="metric" onclick="go('invoices')"><small>미납 금액</small><strong style="color:var(--bad)">${money(unpaid)}</strong></div>
+          </div>
+          <div class="section-title"><h2>설치 장비</h2><span>${c.devices.length}대</span></div>
+          ${c.devices.map(d => `
+            <article class="card">
+              <div class="row">
+                <span class="dot ${d.online?"":"off"}"></span>
+                <div class="grow">
+                  <div class="title">${escapeHtml(d.model)}</div>
+                  <div class="sub">${escapeHtml(d.location)} · 카운터 ${Number(d.counter).toLocaleString("ko-KR")}</div>
+                </div>
+                <span class="badge ${d.online?"green":"gray"}">${d.online?"온라인":"오프라인"}</span>
+              </div>
+            </article>`).join("")}
+          <button class="btn primary" onclick="go('serviceNew')">A/S 접수</button>
+        </main>`;
+    }
+
+    function invoiceList() {
+      return `
+        ${topBar("청구서")}
+        <main class="screen">
+          ${state.customer.invoices.map(inv => `
+            <article class="card tap" onclick="go('invoice','${inv.id}')">
+              <div class="row">
+                <div class="grow"><div class="title">${escapeHtml(inv.month)}</div><div class="sub">${escapeHtml(inv.number)} · 납기 ${escapeHtml(inv.due)}</div></div>
+                <div style="text-align:right"><div class="amount">${money(inv.total)}</div><span class="badge ${inv.status==="납부 완료"?"green":"red"}" style="margin-top:7px">${escapeHtml(inv.status)}</span></div>
+              </div>
+            </article>`).join("")}
+        </main>`;
+    }
+
+    function selectedInvoice() {
+      return state.customer.invoices.find(x => x.id === state.selectedId);
+    }
+
+    function invoiceDetail() {
+      const inv = selectedInvoice();
+      if (!inv) return invoiceList();
+      return `
+        ${topBar("청구서 상세",true)}
+        <main class="screen">
+          <section class="card">
+            <div class="row"><div><div class="title">${escapeHtml(inv.month)}</div><div class="sub">${escapeHtml(inv.number)}</div></div><span class="badge ${inv.status==="납부 완료"?"green":"red"}">${escapeHtml(inv.status)}</span></div>
+            <div class="line"></div>
+            ${inv.lines.map(([name,amount]) => `<div class="row" style="margin:10px 0"><span class="sub" style="margin:0">${escapeHtml(name)}</span><b>${money(amount)}</b></div>`).join("")}
+            <div class="line"></div>
+            <div class="row"><span>공급가액</span><b>${money(inv.supply)}</b></div>
+            <div class="row" style="margin-top:9px"><span>부가세</span><b>${money(inv.vat)}</b></div>
+            <div class="row" style="margin-top:13px;font-size:19px"><strong>합계</strong><strong>${money(inv.total)}</strong></div>
+          </section>
+          ${inv.status === "미납" ? `<button class="btn primary" onclick="openPayment()">데모 결제하기</button>` : `<div class="notice" style="background:#e7f7ef;color:#087346">납부가 완료된 청구서입니다.</div>`}
+          <button class="btn outline" style="margin-top:9px" onclick="toast('데모에서는 PDF 대신 화면으로 표시합니다')">청구서 보기</button>
+        </main>`;
+    }
+
+    function openPayment() {
+      const inv = selectedInvoice();
+      document.body.insertAdjacentHTML("beforeend", `
+        <div class="modal" id="paymentModal" onclick="if(event.target===this)this.remove()">
+          <section class="sheet">
+            <div class="sheet-handle"></div>
+            <h2>데모 결제</h2>
+            <p class="sub">실제 카드 정보나 금액은 전송되지 않습니다.</p>
+            <div class="card" style="box-shadow:none;margin-top:15px">
+              <div class="row"><span>결제 금액</span><strong class="amount">${money(inv.total)}</strong></div>
+              <label>결제 수단</label>
+              <select id="payMethod"><option>신용·체크카드</option><option>계좌이체</option><option>가상계좌</option><option>간편결제</option></select>
+            </div>
+            <button class="btn primary" onclick="completePayment()">결제 완료로 처리</button>
+            <button class="btn outline" style="margin-top:8px" onclick="document.getElementById('paymentModal').remove()">취소</button>
+          </section>
+        </div>`);
+    }
+
+    function completePayment() {
+      const inv = selectedInvoice();
+      inv.status = "납부 완료";
+      state.customer.notifications.unshift({
+        id:"N-"+Date.now(),
+        title:"결제가 완료되었습니다",
+        detail:`${inv.month} 청구서 · ${money(inv.total)}`,
+        read:false
+      });
+      saveState();
+      document.getElementById("paymentModal")?.remove();
+      render();
+      toast("데모 결제가 완료됐습니다");
+    }
+
+    function serviceList() {
+      return `
+        ${topBar("A/S")}
+        <main class="screen">
+          <button class="btn primary" onclick="go('serviceNew')">새 A/S 접수</button>
+          <div class="section-title"><h2>접수 내역</h2><span>${state.customer.services.length}건</span></div>
+          ${state.customer.services.map(s => `
+            <article class="card tap" onclick="go('serviceDetail','${s.id}')">
+              <div class="row">
+                <div class="grow"><div class="title">${escapeHtml(s.device)}</div><div class="sub">${escapeHtml(s.symptom)}<br>${escapeHtml(s.created)}</div></div>
+                <span class="badge blue">${escapeHtml(s.status)}</span>
+              </div>
+            </article>`).join("")}
+        </main>`;
+    }
+
+    function serviceNew() {
+      return `
+        ${topBar("A/S 접수",true)}
+        <main class="screen">
+          <form onsubmit="createService(event)">
+            <section class="card">
+              <label for="deviceId">장비</label>
+              <select id="deviceId" name="deviceId" required>
+                ${state.customer.devices.map(d=>`<option value="${d.id}">${escapeHtml(d.model)} · ${escapeHtml(d.location)}</option>`).join("")}
+              </select>
+              <label for="symptom">증상</label>
+              <textarea id="symptom" name="symptom" placeholder="문제가 발생하는 상황을 자세히 입력하세요" required></textarea>
+              <label for="preferred">희망 방문일</label>
+              <input id="preferred" name="preferred" type="date" value="2026-12-01">
+              <label for="contact">연락처</label>
+              <input id="contact" name="contact" type="tel" value="010-1234-5678" required>
+            </section>
+            <button class="btn primary" type="submit">접수하기</button>
+          </form>
+        </main>`;
+    }
+
+    function createService(event) {
+      event.preventDefault();
+      const data = new FormData(event.target);
+      const device = state.customer.devices.find(x=>x.id===data.get("deviceId"));
+      const now = new Date().toLocaleString("ko-KR");
+      const service = {
+        id:"SR-"+String(Date.now()).slice(-6),
+        deviceId:device.id,
+        device:device.model,
+        symptom:String(data.get("symptom")),
+        status:"접수 완료",
+        created:now,
+        timeline:[
+          ["접수 완료",now],
+          ["희망 방문일 · "+String(data.get("preferred") || "미지정"),now]
+        ]
+      };
+      state.customer.services.unshift(service);
+      state.customer.notifications.unshift({
+        id:"N-"+Date.now(),
+        title:"A/S 접수가 완료되었습니다",
+        detail:`${device.model} · 담당자 배정 대기`,
+        read:false
+      });
+      saveState();
+      go("serviceDetail",service.id);
+      toast("A/S 접수가 완료됐습니다");
+    }
+
+    function selectedService() {
+      return state.customer.services.find(x=>x.id===state.selectedId);
+    }
+
+    function serviceDetail() {
+      const s = selectedService();
+      if (!s) return serviceList();
+      return `
+        ${topBar("A/S 진행",true)}
+        <main class="screen">
+          <section class="card">
+            <div class="row"><div class="title">${escapeHtml(s.device)}</div><span class="badge blue">${escapeHtml(s.status)}</span></div>
+            <div class="kv"><span>접수번호</span><b>${escapeHtml(s.id)}</b></div>
+            <div class="kv"><span>접수 증상</span><b>${escapeHtml(s.symptom)}</b></div>
+          </section>
+          <section class="card">
+            <div class="title">진행 이력</div>
+            <div class="timeline">
+              ${s.timeline.map(([title,time])=>`<div><b>${escapeHtml(title)}</b><p>${escapeHtml(time)}</p></div>`).join("")}
+            </div>
+          </section>
+        </main>`;
+    }
+
+    function notifications() {
+      const list = state.customer.notifications;
+      return `
+        ${topBar("알림")}
+        <main class="screen">
+          <div class="section-title"><h2>최근 알림</h2><button class="chip" onclick="markAllRead()">모두 읽음</button></div>
+          ${list.map(n=>`
+            <article class="card tap" onclick="readNotification('${n.id}')">
+              <div class="row">
+                <div class="grow"><div class="title">${escapeHtml(n.title)}</div><div class="sub">${escapeHtml(n.detail)}</div></div>
+                ${n.read?"":`<span class="dot"></span>`}
+              </div>
+            </article>`).join("")}
+        </main>`;
+    }
+
+    function readNotification(id) {
+      const n = state.customer.notifications.find(x=>x.id===id);
+      if (n) n.read = true;
+      saveState();
+      render();
+    }
+
+    function markAllRead() {
+      state.customer.notifications.forEach(x=>x.read=true);
+      saveState();
+      render();
+      toast("모든 알림을 읽음 처리했습니다");
+    }
+
+    function settingsScreen() {
+      const name = state.role==="tech" ? state.technician.name : state.customer.name;
+      return `
+        ${topBar("설정")}
+        <main class="screen">
+          <section class="card">
+            <div class="title">${escapeHtml(name)}</div>
+            <div class="sub">${state.role==="tech" ? escapeHtml(state.technician.organisation) : "고객 계정 데모"}</div>
+            <div class="kv"><span>앱 버전</span><b>1.0.0</b></div>
+            <div class="kv"><span>저장 방식</span><b>이 기기의 로컬 저장소</b></div>
+            <div class="kv"><span>서버 연결</span><b>사용하지 않음</b></div>
+          </section>
+          <button class="btn outline" onclick="setRole(state.role==='tech'?'customer':'tech')">${state.role==="tech"?"고객 모드로 전환":"기사 모드로 전환"}</button>
+          <button class="btn danger" style="margin-top:10px" onclick="resetDemo()">샘플 데이터 초기화</button>
+          <div class="notice" style="margin-top:14px">
+            이 APK는 기능 확인용 디버그 앱입니다. 실제 서비스 출시에는 서버 API, 인증, 암호화 저장, 실제 결제, 개인정보처리방침과 정식 서명이 추가돼야 합니다.
+          </div>
+        </main>`;
+    }
+
+    window.addEventListener("error", event => {
+      console.error(event.error || event.message);
+      toast("화면 처리 중 오류가 발생했습니다");
+    });
+
+    render();
+  </script>
+</body>
+  </html>
