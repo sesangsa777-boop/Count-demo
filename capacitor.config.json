@@ -1,0 +1,12 @@
+{
+  "appId": "ai.infinall.countdemo",
+  "appName": "Count 통합 데모",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#F4F7FB"
+  }
+}
