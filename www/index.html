@@ -1,1 +1,870 @@
 
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#1748c7">
+  <meta name="color-scheme" content="light">
+  <title>Count 통합 데모</title>
+  <style>
+    :root{--brand:#1748c7;--brand2:#3267e3;--bg:#f4f7fb;--card:#fff;--text:#152033;--muted:#697386;--line:#dfe5ee;--good:#148653;--warn:#b86a00;--bad:#c93535;--shadow:0 7px 24px rgba(27,46,94,.08);--safe-top:env(safe-area-inset-top,0px);--safe-bottom:env(safe-area-inset-bottom,0px)}
+    *{box-sizing:border-box}
+    html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font-family:Arial,"Noto Sans KR",sans-serif}
+    body{overscroll-behavior:none}
+    button,input,select,textarea{font:inherit}
+    button,a{touch-action:manipulation}
+    button{cursor:pointer}
+    .app{max-width:720px;min-height:100vh;margin:auto;background:var(--bg);padding-bottom:calc(74px + var(--safe-bottom))}
+    .top{position:sticky;top:0;z-index:20;padding:calc(14px + var(--safe-top)) 17px 14px;background:linear-gradient(135deg,#123ca8,var(--brand2));color:white;box-shadow:0 3px 14px rgba(23,72,199,.25)}
+    .top.admin{background:linear-gradient(135deg,#0f2f6b,#1c4fb8)}
+    .top-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    .brand{font-size:21px;font-weight:800;letter-spacing:-.5px}
+    .top small{display:block;margin-top:3px;color:#dce6ff}
+    .role-btn{min-height:40px;border:1px solid rgba(255,255,255,.45);border-radius:12px;background:rgba(255,255,255,.13);color:white;padding:8px 12px;font-weight:700}
+    .screen{padding:17px}
+    .hero{border-radius:20px;padding:20px;color:white;background:linear-gradient(145deg,#1748c7,#4a79ee);box-shadow:var(--shadow)}
+    .hero h1{font-size:23px;margin:0 0 7px}
+    .hero p{margin:0;color:#e8eeff;line-height:1.5}
+    .role-grid{display:grid;grid-template-columns:1fr;gap:12px;margin-top:20px}
+    .role-card{border:0;border-radius:18px;background:white;box-shadow:var(--shadow);padding:18px 16px;text-align:left;color:var(--text);display:flex;gap:14px;align-items:center}
+    .role-card b{display:block;font-size:18px;margin-bottom:4px}
+    .role-card span{font-size:13px;color:var(--muted);line-height:1.45}
+    .role-icon{flex:none;display:grid;place-items:center;width:50px;height:50px;border-radius:15px;background:#eaf0ff;color:var(--brand);font-size:24px}
+    .section-title{display:flex;align-items:center;justify-content:space-between;margin:19px 0 10px}
+    .section-title h2{font-size:18px;margin:0}
+    .section-title span,.section-title small{font-size:13px;color:var(--muted)}
+    .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+    .metric,.card{background:var(--card);border:1px solid #edf0f5;border-radius:17px;box-shadow:var(--shadow)}
+    .metric{padding:14px}
+    .metric small{color:var(--muted);font-size:12px}
+    .metric strong{display:block;font-size:19px;margin-top:6px;font-variant-numeric:tabular-nums}
+    .card{padding:16px;margin-bottom:10px}
+    .card.tap{cursor:pointer}
+    .card.tap:active{transform:scale(.99);background:#fafbff}
+    .row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    .grow{flex:1;min-width:0}
+    .title{font-weight:750}
+    .sub{font-size:13px;color:var(--muted);margin-top:5px;line-height:1.45}
+    .amount{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+    .badge{display:inline-block;border-radius:999px;padding:5px 9px;font-size:12px;font-weight:700;white-space:nowrap}
+    .blue{background:#e8efff;color:#1748c7}.green{background:#e2f6ec;color:#087346}.amber{background:#fff1d8;color:#9c5900}.red{background:#ffe6e6;color:#b82222}.gray{background:#eef1f5;color:#566173}
+    .dot{width:10px;height:10px;border-radius:50%;background:var(--good);box-shadow:0 0 0 4px #ddf5ea;flex:none}
+    .dot.off{background:#8d96a6;box-shadow:0 0 0 4px #edf0f4}
+    .btn{display:flex;align-items:center;justify-content:center;min-height:49px;width:100%;border:0;border-radius:13px;padding:12px 16px;font-weight:750;text-decoration:none}
+    .primary{background:var(--brand);color:white}.secondary{background:#e9efff;color:var(--brand)}.outline{background:white;color:var(--text);border:1px solid var(--line)}.danger{background:#fff;color:var(--bad);border:1px solid #f2bcbc}
+    .btn:disabled{opacity:.5}
+    .btn.sm{min-height:40px;padding:8px 12px;font-size:14px;width:auto}
+    .actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}
+    label{display:block;font-size:13px;font-weight:700;margin:15px 0 7px}
+    input,select,textarea{width:100%;border:1px solid var(--line);border-radius:12px;background:white;padding:13px;color:var(--text);outline:none}
+    input:focus,select:focus,textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px #dce6ff}
+    textarea{min-height:90px;resize:vertical}
+    .nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);z-index:25;width:min(720px,100%);display:flex;background:white;border-top:1px solid var(--line);padding-bottom:var(--safe-bottom);box-shadow:0 -5px 20px rgba(20,32,60,.08)}
+    .nav button{flex:1;min-height:64px;border:0;background:white;color:var(--muted);font-size:11px;padding:8px 2px}
+    .nav button b{display:block;font-size:19px;margin-bottom:3px}
+    .nav button.active{color:var(--brand);font-weight:800}
+    .back{border:0;background:transparent;color:white;padding:8px 8px 8px 0;font-size:22px}
+    .empty{text-align:center;padding:34px 15px;color:var(--muted)}
+    .timeline{border-left:2px solid #d9e2f5;margin:13px 0 0 8px;padding-left:17px}
+    .timeline div{position:relative;margin-bottom:18px}
+    .timeline div:before{content:"";position:absolute;width:10px;height:10px;border-radius:50%;background:var(--brand);left:-23px;top:3px}
+    .timeline b{font-size:14px}.timeline p{font-size:12px;color:var(--muted);margin:4px 0}
+    .notice{border-radius:12px;padding:12px 14px;background:#fff5dc;color:#805000;font-size:13px;line-height:1.45;margin-bottom:12px}
+    .notice.ok{background:#e7f7ef;color:#087346}.notice.bad{background:#ffe9e9;color:#a51f1f}
+    .toast{position:fixed;z-index:99;left:50%;bottom:92px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 34px);background:#152033;color:white;padding:12px 17px;border-radius:12px;box-shadow:var(--shadow);animation:toast .2s ease}
+    @keyframes toast{from{opacity:0;transform:translate(-50%,10px)}}
+    .modal{position:fixed;z-index:80;inset:0;background:rgba(9,19,40,.48);display:grid;align-items:end}
+    .sheet{width:min(720px,100%);max-height:88vh;overflow:auto;margin:auto;background:white;border-radius:23px 23px 0 0;padding:20px 17px calc(20px + var(--safe-bottom))}
+    .sheet h2{margin:0 0 8px}
+    .sheet-handle{width:42px;height:5px;border-radius:9px;background:#ccd2dd;margin:-8px auto 16px}
+    .line{height:1px;background:var(--line);margin:14px 0}
+    .kv{display:grid;grid-template-columns:100px 1fr;gap:9px;font-size:14px;margin:8px 0}
+    .kv span:first-child{color:var(--muted)}
+    .tab-row{display:flex;gap:8px;overflow:auto;margin:12px 0;padding-bottom:4px}
+    .chip{border:1px solid var(--line);background:white;border-radius:999px;padding:8px 12px;white-space:nowrap;color:var(--text)}
+    .chip.on{background:var(--brand);border-color:var(--brand);color:white}
+    table{width:100%;border-collapse:collapse;font-size:13px}
+    th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+    th{color:var(--muted);font-weight:700;font-size:12px}
+    td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+    tr.total td{font-weight:800;border-top:2px solid #c8d2e3}
+    .tbl{overflow:auto;-webkit-overflow-scrolling:touch}
+    .menu-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .menu-card{border:1px solid #edf0f5;border-radius:16px;background:white;box-shadow:var(--shadow);padding:15px;text-align:left;color:var(--text)}
+    .menu-card b{display:block;font-size:15px;margin-top:8px}
+    .menu-card span{font-size:12px;color:var(--muted)}
+    .menu-card .ic{font-size:22px}
+    @media(max-width:380px){.screen{padding:13px}.grid2,.grid3,.menu-grid{grid-template-columns:1fr 1fr}.grid3{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div id="app" class="app"></div>
+
+  <script>
+    "use strict";
+
+    const STORAGE_KEY = "count-demo-v2";
+    const TODAY = "2026-11-30";
+
+    /* ---------- 샘플 데이터 ---------- */
+    const initialState = () => ({
+      role: null, route: "home", selectedId: null, sub: null, seq: 100,
+      admin: {
+        company: "카운트오피스(주)", manager: "이정우 대표",
+        customers: [
+          { id:"C-1", name:"한빛디자인", contact:"박지영 팀장", phone:"02-1234-5678", address:"서울 마포구 월드컵북로 21", contractStart:"2025-03-01", contractEnd:"2028-02-29", baseFee:80000, monoIncluded:3000, colorIncluded:500, monoRate:8, colorRate:70 },
+          { id:"C-2", name:"서울서점", contact:"김도현 점장", phone:"02-9876-1111", address:"서울 종로구 종로 84", contractStart:"2024-07-01", contractEnd:"2027-06-30", baseFee:60000, monoIncluded:2000, colorIncluded:0, monoRate:9, colorRate:80 },
+          { id:"C-3", name:"마루회계법인", contact:"최유진 과장", phone:"02-555-2020", address:"서울 영등포구 국제금융로 10", contractStart:"2026-01-01", contractEnd:"2028-12-31", baseFee:120000, monoIncluded:5000, colorIncluded:1000, monoRate:7, colorRate:65 }
+        ],
+        devices: [
+          { id:"DV-1", customerId:"C-1", model:"Canon iR ADV C3530", serial:"CN3530-88421", location:"3층 디자인실", online:true, counter:128450, lastSeen:"방금 전", installed:"2025-03-02" },
+          { id:"DV-2", customerId:"C-1", model:"HP M72630", serial:"HPM72-19287", location:"1층 출력실", online:false, counter:89320, lastSeen:"2시간 전", installed:"2025-03-02" },
+          { id:"DV-3", customerId:"C-2", model:"HP M72630", serial:"HPM72-20110", location:"카운터 뒤", online:true, counter:54210, lastSeen:"5분 전", installed:"2024-07-03" },
+          { id:"DV-4", customerId:"C-3", model:"Samsung SL-X4250", serial:"SLX42-66391", location:"2층 사무실", online:true, counter:210902, lastSeen:"1분 전", installed:"2026-01-05" },
+          { id:"DV-5", customerId:"C-3", model:"Canon iR ADV C3530", serial:"CN3530-90017", location:"4층 회의실", online:true, counter:33190, lastSeen:"방금 전", installed:"2026-01-05" }
+        ],
+        inventory: [
+          { id:"P-1", name:"Canon 검정 토너 (C3530)", category:"토너", unit:"개", qty:12, safety:5, cost:45000, location:"A-01" },
+          { id:"P-2", name:"Canon 컬러 토너 세트 (C3530)", category:"토너", unit:"세트", qty:3, safety:5, cost:135000, location:"A-02" },
+          { id:"P-3", name:"HP 급지 롤러 (M72630)", category:"부품", unit:"개", qty:8, safety:3, cost:18000, location:"B-04" },
+          { id:"P-4", name:"Samsung 드럼 유닛 (X4250)", category:"드럼", unit:"개", qty:1, safety:2, cost:95000, location:"A-07" },
+          { id:"P-5", name:"HP 검정 토너 (M72630)", category:"토너", unit:"개", qty:6, safety:4, cost:52000, location:"A-03" },
+          { id:"P-6", name:"정착기 유닛 (공용)", category:"부품", unit:"개", qty:2, safety:1, cost:160000, location:"B-01" }
+        ],
+        stockMoves: [
+          { id:"M-1", date:"2026-11-03", partId:"P-1", type:"입고", qty:10, memo:"오피스서플라이 매입", by:"이정우" },
+          { id:"M-2", date:"2026-11-12", partId:"P-3", type:"불출", qty:2, memo:"김민수 기사 차량 재고", by:"이정우" },
+          { id:"M-3", date:"2026-11-20", partId:"P-2", type:"출고", qty:2, memo:"마루회계법인 정기 교체", by:"김민수" },
+          { id:"M-4", date:"2026-11-27", partId:"P-4", type:"출고", qty:1, memo:"서울서점 드럼 교체", by:"김민수" }
+        ],
+        accounts: [
+          ["1010","보통예금","자산"],["1020","외상매출금","자산"],["1030","재고자산","자산"],["1040","부가세대급금","자산"],["1050","비품","자산"],["1060","임대용장비","자산"],
+          ["2010","외상매입금","부채"],["2020","부가세예수금","부채"],["2030","미지급금","부채"],
+          ["3010","자본금","자본"],["3020","이익잉여금","자본"],
+          ["4010","임대매출","수익"],["4020","사용료매출","수익"],["4030","수리매출","수익"],
+          ["5010","수선원가","비용"],["5020","급여","비용"],["5030","임차료","비용"],["5040","차량유지비","비용"],["5050","통신비","비용"],["5060","감가상각비","비용"],["5070","소모품비","비용"]
+        ],
+        journal: [
+          { id:"J-1", date:"2026-11-01", memo:"기초 잔액", party:"", lines:[["1010",18500000,0],["1030",1850000,0],["1060",42000000,0],["2010",0,1200000],["3010",0,50000000],["3020",0,11150000]] },
+          { id:"J-0", date:"2026-11-01", memo:"기초 미수금 · 한빛디자인 10월 청구", party:"한빛디자인", lines:[["1020",121000,0],["3020",0,121000]] },
+          { id:"J-2", date:"2026-11-01", memo:"11월 청구서 발행 · 한빛디자인", party:"한빛디자인", source:"INV-202611-C1", lines:[["1020",129800,0],["4010",0,80000],["4020",0,38000],["2020",0,11800]] },
+          { id:"J-3", date:"2026-11-01", memo:"11월 청구서 발행 · 서울서점", party:"서울서점", source:"INV-202611-C2", lines:[["1020",82500,0],["4010",0,60000],["4020",0,15000],["2020",0,7500]] },
+          { id:"J-4", date:"2026-11-01", memo:"11월 청구서 발행 · 마루회계법인", party:"마루회계법인", source:"INV-202611-C3", lines:[["1020",176000,0],["4010",0,120000],["4020",0,40000],["2020",0,16000]] },
+          { id:"J-5", date:"2026-11-03", memo:"토너 매입 · 오피스서플라이", party:"오피스서플라이", lines:[["1030",450000,0],["1040",45000,0],["2010",0,495000]] },
+          { id:"J-6", date:"2026-11-08", memo:"10월 청구 입금 · 한빛디자인", party:"한빛디자인", lines:[["1010",121000,0],["1020",0,121000]] },
+          { id:"J-7", date:"2026-11-10", memo:"11월 청구 입금 · 마루회계법인", party:"마루회계법인", lines:[["1010",176000,0],["1020",0,176000]] },
+          { id:"J-8", date:"2026-11-20", memo:"A/S 부품 사용 · 마루회계법인 컬러 토너", party:"마루회계법인", lines:[["5010",270000,0],["1030",0,270000]] },
+          { id:"J-9", date:"2026-11-25", memo:"11월 급여", party:"", lines:[["5020",6800000,0],["1010",0,6800000]] },
+          { id:"J-10", date:"2026-11-25", memo:"사무실 임차료", party:"", lines:[["5030",1500000,0],["1010",0,1500000]] },
+          { id:"J-11", date:"2026-11-27", memo:"A/S 부품 사용 · 서울서점 드럼", party:"서울서점", lines:[["5010",95000,0],["1030",0,95000]] },
+          { id:"J-12", date:"2026-11-28", memo:"차량 주유", party:"", lines:[["5040",180000,0],["1010",0,180000]] }
+        ],
+        closedMonths: ["2026-10"],
+        assignments: [
+          { id:"JOB-2401", date:TODAY, time:"09:30", customerId:"C-1", deviceId:"DV-1", technician:"김민수", symptom:"인쇄 시 검은 줄이 반복해서 나타남", priority:"긴급", status:"배정" },
+          { id:"JOB-2402", date:TODAY, time:"13:00", customerId:"C-2", deviceId:"DV-3", technician:"김민수", symptom:"용지 걸림이 하루 3회 이상 발생", priority:"보통", status:"진행 중" },
+          { id:"JOB-2403", date:TODAY, time:"16:00", customerId:"C-3", deviceId:"DV-4", technician:"김민수", symptom:"토너 교체 및 정기 점검", priority:"보통", status:"완료" }
+        ]
+      },
+      technician: {
+        name: "김민수 기사", organisation: "카운트오피스(주)",
+        jobs: [
+          { id:"JOB-2401", time:"09:30", customer:"한빛디자인", address:"서울 마포구 월드컵북로 21", phone:"02-1234-5678", device:"Canon iR ADV C3530", deviceId:"DV-1", serial:"CN3530-88421", symptom:"인쇄 시 검은 줄이 반복해서 나타남", priority:"긴급", status:"배정", counter:"128450", note:"방문 전 담당자에게 연락", report:null },
+          { id:"JOB-2402", time:"13:00", customer:"서울서점", address:"서울 종로구 종로 84", phone:"02-9876-1111", device:"HP M72630", deviceId:"DV-3", serial:"HPM72-20110", symptom:"용지 걸림이 하루 3회 이상 발생", priority:"보통", status:"진행 중", counter:"54210", note:"ADF와 급지 롤러 점검", report:null },
+          { id:"JOB-2403", time:"16:00", customer:"마루회계법인", address:"서울 영등포구 국제금융로 10", phone:"02-555-2020", device:"Samsung SL-X4250", deviceId:"DV-4", serial:"SLX42-66391", symptom:"토너 교체 및 정기 점검", priority:"보통", status:"완료", counter:"210884", note:"", report:{ action:"토너 교체, 내부 청소 및 테스트 출력 완료", counterAfter:"210902", parts:[], signer:"최유진", savedAt:"2026-11-30 16:42" } }
+        ],
+        outbox: []
+      },
+      customer: {
+        id:"C-1", name:"한빛디자인",
+        invoices: [
+          { id:"INV-202611-C1", number:"2026-11-00128", month:"2026년 11월", due:"2026-12-10", status:"미납", supply:118000, vat:11800, total:129800, lines:[["기본 임대료",80000],["흑백 초과 사용료",24000],["컬러 초과 사용료",14000]] },
+          { id:"INV-202610-C1", number:"2026-10-00119", month:"2026년 10월", due:"2026-11-10", status:"납부 완료", supply:110000, vat:11000, total:121000, lines:[["기본 임대료",80000],["흑백 초과 사용료",19000],["컬러 초과 사용료",11000]] }
+        ],
+        services: [
+          { id:"SR-3102", deviceId:"DV-1", device:"Canon iR ADV C3530", symptom:"인쇄 시 검은 줄이 반복해서 나타남", status:"기사 배정", created:"2026-11-30 08:35", timeline:[["접수 완료","2026-11-30 08:35"],["기사 배정 · 김민수 기사","2026-11-30 08:48"],["방문 예정 · 오늘 09:30","2026-11-30 08:49"]] }
+        ],
+        notifications: [
+          { id:"N-1", title:"11월 청구서가 발행되었습니다", detail:"납부 금액 129,800원 · 12월 10일까지", read:false },
+          { id:"N-2", title:"A/S 기사가 배정되었습니다", detail:"김민수 기사 · 오늘 오전 9시 30분 방문 예정", read:false },
+          { id:"N-3", title:"장비 연결 상태를 확인해 주세요", detail:"HP M72630 장비가 2시간 동안 오프라인입니다", read:true }
+        ]
+      }
+    });
+
+    let state = loadState();
+    let toastTimer;
+
+    /* ---------- 공통 ---------- */
+    function loadState() {
+      try {
+        const v = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        return v && v.admin && v.technician && v.customer ? v : initialState();
+      } catch { return initialState(); }
+    }
+    function saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+    function nextId(prefix) { state.seq += 1; return prefix + "-" + state.seq; }
+    function money(n) { return Number(n || 0).toLocaleString("ko-KR") + "원"; }
+    function num(n) { return Number(n || 0).toLocaleString("ko-KR"); }
+    function nowText() { return new Date().toLocaleString("ko-KR"); }
+    function esc(v) { return String(v ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#039;"); }
+    function toast(msg) {
+      clearTimeout(toastTimer); document.querySelector(".toast")?.remove();
+      const el = document.createElement("div"); el.className = "toast"; el.textContent = msg; document.body.appendChild(el);
+      toastTimer = setTimeout(() => el.remove(), 2200);
+    }
+    function closeSheet() { document.getElementById("sheet")?.remove(); }
+    function sheet(html) { closeSheet(); document.body.insertAdjacentHTML("beforeend", `<div class="modal" id="sheet" onclick="if(event.target===this)closeSheet()"><section class="sheet"><div class="sheet-handle"></div>${html}</section></div>`); }
+
+    function setRole(role) { state.role = role; state.route = "home"; state.selectedId = null; state.sub = null; saveState(); render(); }
+    function go(route, id = null, sub = null) { state.route = route; state.selectedId = id; state.sub = sub; saveState(); render(); scrollTo(0,0); }
+    function setSub(sub) { state.sub = sub; saveState(); render(); }
+    function resetDemo() {
+      if (!confirm("작성한 보고서, 접수, 재고, 회계 입력을 모두 지우고 샘플 데이터로 되돌릴까요?")) return;
+      const role = state.role; state = initialState(); state.role = role; saveState(); render(); toast("샘플 데이터를 초기화했습니다");
+    }
+
+    function topBar(title, back = false, backTo = "home") {
+      const subtitle = state.role === "admin" ? state.admin.company + " · 관리자" : state.role === "tech" ? "기사 모드 · 데모 데이터" : state.role === "customer" ? "고객 모드 · 데모 데이터" : "백엔드 없는 독립 실행 데모";
+      return `<header class="top ${state.role==="admin"?"admin":""}"><div class="top-row">
+        <div style="display:flex;align-items:center;gap:8px">
+          ${back ? `<button class="back" onclick="go('${backTo}')" aria-label="뒤로">‹</button>` : ""}
+          <div><div class="brand">${esc(title)}</div><small>${esc(subtitle)}</small></div>
+        </div>
+        ${state.role ? `<button class="role-btn" onclick="state.role=null;state.route='home';saveState();render()">역할 변경</button>` : ""}
+      </div></header>`;
+    }
+
+    function nav() {
+      if (!state.role) return "";
+      const detail = ["job","report","invoice","serviceDetail","serviceNew","customerDetail","deviceDetail","partDetail","stockMove","journalNew","invoiceIssue"];
+      if (detail.includes(state.route)) return "";
+      const tabs = state.role === "tech"
+        ? [["home","⌂","오늘"],["outbox","⇅","대기열"],["settings","⚙","설정"]]
+        : state.role === "customer"
+        ? [["home","⌂","홈"],["invoices","▤","청구서"],["services","⌕","A/S"],["notifications","●","알림"],["settings","⚙","설정"]]
+        : [["home","⌂","대시보드"],["customers","▣","고객·장비"],["inventory","▦","재고"],["accounting","₩","회계"],["settings","⚙","설정"]];
+      return `<nav class="nav">${tabs.map(([r,i,l]) => `<button class="${state.route===r?"active":""}" onclick="go('${r}')"><b>${i}</b>${l}</button>`).join("")}</nav>`;
+    }
+
+    function render() {
+      const app = document.getElementById("app");
+      if (!state.role) { app.innerHTML = roleScreen(); return; }
+      let content;
+      try {
+        content = state.role === "tech" ? techRoute() : state.role === "customer" ? customerRoute() : adminRoute();
+      } catch (e) {
+        console.error(e);
+        content = `${topBar("오류")}<main class="screen"><div class="notice bad">화면을 그리는 중 오류가 났습니다: ${esc(e.message)}</div><button class="btn outline" onclick="go('home')">홈으로</button><button class="btn danger" style="margin-top:8px" onclick="resetDemo()">샘플 데이터 초기화</button></main>`;
+      }
+      app.innerHTML = content + nav();
+    }
+
+    function roleScreen() {
+      return `${topBar("Count 통합 데모")}<main class="screen">
+        <section class="hero"><h1>사용할 역할을 선택하세요</h1><p>로그인과 서버 없이 모든 기능을 체험할 수 있습니다. 세 역할은 같은 샘플 데이터를 공유하며, 한 역할의 작업이 다른 역할 화면에 반영됩니다.</p></section>
+        <div class="role-grid">
+          <button class="role-card" onclick="setRole('admin')"><div class="role-icon">▣</div><div><b>복합기 업체 관리자</b><span>대시보드, 고객·계약·장비, 재고관리, 회계(분개·원장·시산표·손익·재무상태표)</span></div></button>
+          <button class="role-card" onclick="setRole('tech')"><div class="role-icon">🔧</div><div><b>서비스 기사</b><span>오늘 일정, 작업 상세, 부품 사용 보고서, 전송 대기열</span></div></button>
+          <button class="role-card" onclick="setRole('customer')"><div class="role-icon">🏢</div><div><b>고객 업체</b><span>장비 현황, 청구서, 데모 결제, A/S 접수, 알림</span></div></button>
+        </div>
+        <div class="notice" style="margin-top:18px">결제·전송은 데모입니다. 실제 결제, 서버 전송, 개인정보 처리는 발생하지 않습니다.</div>
+      </main>`;
+    }
+
+    /* ---------- 회계 엔진 ---------- */
+    function accountName(code) { const a = state.admin.accounts.find(x => x[0] === code); return a ? a[1] : code; }
+    function accountType(code) { const a = state.admin.accounts.find(x => x[0] === code); return a ? a[2] : ""; }
+    function monthOf(date) { return date.slice(0,7); }
+    function postJournal(date, memo, party, lines, source) {
+      const dr = lines.reduce((a,l) => a + Number(l[1]), 0), cr = lines.reduce((a,l) => a + Number(l[2]), 0);
+      if (dr !== cr) throw new Error(`차변 ${num(dr)} ≠ 대변 ${num(cr)}`);
+      if (state.admin.closedMonths.includes(monthOf(date))) throw new Error(monthOf(date) + " 기간은 마감되었습니다");
+      const e = { id: nextId("J"), date, memo, party: party || "", source, lines };
+      state.admin.journal.push(e); return e;
+    }
+    function balances(upTo) {
+      const b = {};
+      state.admin.journal.forEach(j => { if (upTo && j.date > upTo) return; j.lines.forEach(([c,d,cr]) => { b[c] = b[c] || { dr:0, cr:0 }; b[c].dr += Number(d); b[c].cr += Number(cr); }); });
+      return b;
+    }
+    function netBalance(code, b) { const x = b[code] || { dr:0, cr:0 }; const t = accountType(code); return (t === "자산" || t === "비용") ? x.dr - x.cr : x.cr - x.dr; }
+    function sumType(type, b) { return state.admin.accounts.filter(a => a[2] === type).reduce((s,a) => s + netBalance(a[0], b), 0); }
+    function partyBalance(name) {
+      let ar = 0, ap = 0;
+      state.admin.journal.forEach(j => { if (j.party !== name) return; j.lines.forEach(([c,d,cr]) => { if (c === "1020") ar += d - cr; if (c === "2010") ap += cr - d; }); });
+      return { ar, ap };
+    }
+    function inventoryValue() { return state.admin.inventory.reduce((s,p) => s + p.qty * p.cost, 0); }
+
+    /* ---------- 역할 간 연동 ---------- */
+    function onCustomerPaid(inv) {
+      try { postJournal(TODAY, `청구 입금 · ${state.customer.name} (${inv.month})`, state.customer.name, [["1010",inv.total,0],["1020",0,inv.total]], inv.id); } catch (e) { console.warn(e); }
+    }
+    function onReportSent(job, report) {
+      const dev = state.admin.devices.find(d => d.id === job.deviceId); if (dev) dev.counter = Number(report.counterAfter);
+      const a = state.admin.assignments.find(x => x.id === job.id); if (a) a.status = "완료";
+      let cost = 0;
+      report.parts.forEach(({ partId, qty }) => {
+        const p = state.admin.inventory.find(x => x.id === partId); if (!p) return;
+        p.qty = Math.max(0, p.qty - qty); cost += p.cost * qty;
+        state.admin.stockMoves.push({ id: nextId("M"), date: TODAY, partId, type:"출고", qty, memo:`${job.customer} A/S 사용 (${job.id})`, by: state.technician.name.replace(" 기사","") });
+      });
+      if (cost > 0) { try { postJournal(TODAY, `A/S 부품 사용 · ${job.customer}`, job.customer, [["5010",cost,0],["1030",0,cost]], job.id); } catch (e) { console.warn(e); } }
+      const svc = state.customer.services.find(s => s.deviceId === job.deviceId && s.status !== "완료");
+      if (svc) { svc.status = "완료"; svc.timeline.push(["작업 완료 · " + report.action, nowText()]); state.customer.notifications.unshift({ id: nextId("N"), title:"A/S가 완료되었습니다", detail:`${job.device} · ${report.action}`, read:false }); }
+    }
+    function onServiceCreated(svc) {
+      const cust = state.admin.customers.find(c => c.id === state.customer.id);
+      state.admin.assignments.push({ id: svc.id, date: TODAY, time:"미정", customerId: state.customer.id, deviceId: svc.deviceId, technician:"미배정", symptom: svc.symptom, priority:"보통", status:"접수" });
+      const dev = state.admin.devices.find(d => d.id === svc.deviceId);
+      state.technician.jobs.push({ id: svc.id, time:"미정", customer: cust.name, address: cust.address, phone: cust.phone, device: dev.model, deviceId: dev.id, serial: dev.serial, symptom: svc.symptom, priority:"보통", status:"배정", counter: String(dev.counter), note:"고객 앱 접수 건", report:null });
+    }
+
+    /* ---------- 관리자 ---------- */
+    function adminRoute() {
+      switch (state.route) {
+        case "customers": return adminCustomers();
+        case "customerDetail": return adminCustomerDetail();
+        case "deviceDetail": return adminDeviceDetail();
+        case "invoiceIssue": return adminInvoiceIssue();
+        case "inventory": return adminInventory();
+        case "partDetail": return adminPartDetail();
+        case "stockMove": return adminStockMove();
+        case "accounting": return adminAccounting();
+        case "journalNew": return adminJournalNew();
+        case "settings": return settingsScreen();
+        default: return adminDashboard();
+      }
+    }
+
+    function adminDashboard() {
+      const A = state.admin, b = balances();
+      const ar = netBalance("1020", b);
+      const billed = A.journal.filter(j => monthOf(j.date) === "2026-11" && (j.source || "").startsWith("INV-")).reduce((s,j) => s + j.lines.filter(l => l[0] === "1020").reduce((x,l) => x + l[1], 0), 0);
+      const received = A.journal.filter(j => monthOf(j.date) === "2026-11" && j.lines.some(l => l[0] === "1010" && l[1] > 0) && j.lines.some(l => l[0] === "1020")).reduce((s,j) => s + j.lines.filter(l => l[0] === "1010").reduce((x,l) => x + l[1], 0), 0);
+      const low = A.inventory.filter(p => p.qty < p.safety);
+      const todayJobs = A.assignments.filter(a => a.date === TODAY);
+      const online = A.devices.filter(d => d.online).length;
+      return `${topBar("대시보드")}<main class="screen">
+        <section class="hero"><h1>${esc(A.manager)}님</h1><p>고객 ${A.customers.length}곳 · 복합기 ${A.devices.length}대 · 온라인 ${online}대 · 오프라인 ${A.devices.length - online}대</p></section>
+        <div class="section-title"><h2>11월 청구·수금</h2><small>회계 자동 집계</small></div>
+        <div class="grid3">
+          <div class="metric"><small>청구액</small><strong>${money(billed)}</strong></div>
+          <div class="metric"><small>수금액</small><strong style="color:var(--good)">${money(received)}</strong></div>
+          <div class="metric" onclick="go('accounting',null,'party')"><small>미수금 잔액</small><strong style="color:var(--bad)">${money(ar)}</strong></div>
+        </div>
+        <div class="grid2" style="margin-top:10px">
+          <div class="metric" onclick="go('inventory')"><small>재고 부족 품목</small><strong style="color:${low.length?"var(--bad)":"var(--good)"}">${low.length}건</strong></div>
+          <div class="metric" onclick="go('inventory')"><small>재고자산 평가액</small><strong>${money(inventoryValue())}</strong></div>
+        </div>
+        <div class="section-title"><h2>오늘 A/S</h2><span>${todayJobs.length}건</span></div>
+        ${todayJobs.map(a => { const c = A.customers.find(x => x.id === a.customerId), d = A.devices.find(x => x.id === a.deviceId);
+          const cls = a.status === "완료" ? "green" : a.status === "진행 중" ? "blue" : a.status === "접수" ? "amber" : "gray";
+          return `<article class="card tap" onclick="go('customerDetail','${a.customerId}')"><div class="row"><div class="grow"><div class="title">${esc(a.time)} · ${esc(c.name)}</div><div class="sub">${esc(d.model)} · ${esc(a.technician)}<br>${esc(a.symptom)}</div></div><span class="badge ${cls}">${esc(a.status)}</span></div></article>`; }).join("")}
+        ${low.length ? `<div class="section-title"><h2>재고 부족</h2></div>${low.map(p => `<article class="card tap" onclick="go('partDetail','${p.id}')"><div class="row"><div class="grow"><div class="title">${esc(p.name)}</div><div class="sub">현재고 ${p.qty}${esc(p.unit)} · 안전재고 ${p.safety}${esc(p.unit)}</div></div><span class="badge red">부족</span></div></article>`).join("")}` : ""}
+        <div class="section-title"><h2>바로 가기</h2></div>
+        <div class="menu-grid">
+          <button class="menu-card" onclick="go('invoiceIssue')"><div class="ic">▤</div><b>청구서 발행</b><span>계약 단가로 자동 계산</span></button>
+          <button class="menu-card" onclick="go('stockMove',null,'입고')"><div class="ic">▦</div><b>재고 입고</b><span>매입 자동 분개</span></button>
+          <button class="menu-card" onclick="go('journalNew')"><div class="ic">₩</div><b>거래 입력</b><span>입금·출금·매입·경비</span></button>
+          <button class="menu-card" onclick="go('accounting',null,'pl')"><div class="ic">▲</div><b>손익계산서</b><span>이번 달 실적</span></button>
+        </div>
+      </main>`;
+    }
+
+    function adminCustomers() {
+      const A = state.admin;
+      return `${topBar("고객·장비")}<main class="screen">
+        <div class="tab-row"><button class="chip ${state.sub!=="devices"?"on":""}" onclick="setSub('customers')">고객 ${A.customers.length}</button><button class="chip ${state.sub==="devices"?"on":""}" onclick="setSub('devices')">장비 ${A.devices.length}</button></div>
+        ${state.sub === "devices"
+          ? A.devices.map(d => { const c = A.customers.find(x => x.id === d.customerId); return `<article class="card tap" onclick="go('deviceDetail','${d.id}')"><div class="row"><span class="dot ${d.online?"":"off"}"></span><div class="grow"><div class="title">${esc(d.model)}</div><div class="sub">${esc(c.name)} · ${esc(d.location)}<br>S/N ${esc(d.serial)} · 카운터 ${num(d.counter)}</div></div><span class="badge ${d.online?"green":"gray"}">${d.online?"온라인":"오프라인"}</span></div></article>`; }).join("")
+          : A.customers.map(c => { const devs = A.devices.filter(d => d.customerId === c.id); const pb = partyBalance(c.name);
+            return `<article class="card tap" onclick="go('customerDetail','${c.id}')"><div class="row"><div class="grow"><div class="title">${esc(c.name)}</div><div class="sub">${esc(c.contact)} · ${esc(c.phone)}<br>장비 ${devs.length}대 · 기본료 ${money(c.baseFee)}/월</div></div><div style="text-align:right"><div class="amount" style="color:${pb.ar>0?"var(--bad)":"var(--good)"}">${money(pb.ar)}</div><div class="sub" style="margin-top:2px">미수금</div></div></div></article>`; }).join("")}
+      </main>`;
+    }
+
+    function adminCustomerDetail() {
+      const A = state.admin, c = A.customers.find(x => x.id === state.selectedId); if (!c) return adminCustomers();
+      const devs = A.devices.filter(d => d.customerId === c.id), pb = partyBalance(c.name);
+      const jobs = A.assignments.filter(a => a.customerId === c.id);
+      const entries = A.journal.filter(j => j.party === c.name).slice().reverse();
+      return `${topBar("고객 상세", true, "customers")}<main class="screen">
+        <section class="card"><div class="row"><div><div class="title" style="font-size:18px">${esc(c.name)}</div><div class="sub">${esc(c.contact)}</div></div><span class="badge ${pb.ar>0?"red":"green"}">미수 ${money(pb.ar)}</span></div>
+          <div class="line"></div>
+          <div class="kv"><span>연락처</span><b>${esc(c.phone)}</b></div><div class="kv"><span>주소</span><b>${esc(c.address)}</b></div>
+          <div class="actions"><a class="btn outline" href="tel:${c.phone.replace(/[^0-9+]/g,"")}">전화</a><button class="btn secondary" onclick="go('invoiceIssue','${c.id}')">청구서 발행</button></div></section>
+        <section class="card"><div class="title">임대 계약</div>
+          <div class="kv"><span>기간</span><b>${esc(c.contractStart)} ~ ${esc(c.contractEnd)}</b></div>
+          <div class="kv"><span>월 기본료</span><b>${money(c.baseFee)}</b></div>
+          <div class="kv"><span>흑백</span><b>기본 ${num(c.monoIncluded)}매 · 초과 ${c.monoRate}원/매</b></div>
+          <div class="kv"><span>컬러</span><b>기본 ${num(c.colorIncluded)}매 · 초과 ${c.colorRate}원/매</b></div></section>
+        <div class="section-title"><h2>설치 장비</h2><span>${devs.length}대</span></div>
+        ${devs.map(d => `<article class="card tap" onclick="go('deviceDetail','${d.id}')"><div class="row"><span class="dot ${d.online?"":"off"}"></span><div class="grow"><div class="title">${esc(d.model)}</div><div class="sub">${esc(d.location)} · 카운터 ${num(d.counter)} · ${esc(d.lastSeen)}</div></div></div></article>`).join("")}
+        <div class="section-title"><h2>A/S 이력</h2><span>${jobs.length}건</span></div>
+        ${jobs.length ? jobs.map(a => `<article class="card"><div class="row"><div class="grow"><div class="title">${esc(a.date)} ${esc(a.time)}</div><div class="sub">${esc(a.symptom)} · ${esc(a.technician)}</div></div><span class="badge ${a.status==="완료"?"green":"blue"}">${esc(a.status)}</span></div></article>`).join("") : `<div class="empty">A/S 이력이 없습니다</div>`}
+        <div class="section-title"><h2>거래 내역</h2><span>거래처원장</span></div>
+        <div class="card tbl"><table><tr><th>일자</th><th>적요</th><th class="num">금액</th></tr>
+          ${entries.map(j => { const ar = j.lines.filter(l => l[0]==="1020").reduce((s,l) => s + l[1] - l[2], 0); return `<tr><td>${esc(j.date.slice(5))}</td><td>${esc(j.memo)}</td><td class="num" style="color:${ar>=0?"var(--text)":"var(--good)"}">${ar>=0?"+":""}${num(ar)}</td></tr>`; }).join("")}
+        </table></div>
+      </main>`;
+    }
+
+    function adminDeviceDetail() {
+      const A = state.admin, d = A.devices.find(x => x.id === state.selectedId); if (!d) return adminCustomers();
+      const c = A.customers.find(x => x.id === d.customerId);
+      const jobs = A.assignments.filter(a => a.deviceId === d.id);
+      return `${topBar("장비 상세", true, "customers")}<main class="screen">
+        <section class="card"><div class="row"><div><div class="title" style="font-size:17px">${esc(d.model)}</div><div class="sub">S/N ${esc(d.serial)}</div></div><span class="badge ${d.online?"green":"gray"}">${d.online?"온라인":"오프라인"}</span></div>
+          <div class="line"></div>
+          <div class="kv"><span>고객</span><b>${esc(c.name)}</b></div><div class="kv"><span>설치 위치</span><b>${esc(d.location)}</b></div>
+          <div class="kv"><span>설치일</span><b>${esc(d.installed)}</b></div><div class="kv"><span>현재 카운터</span><b>${num(d.counter)}</b></div><div class="kv"><span>최근 수집</span><b>${esc(d.lastSeen)}</b></div>
+          <div class="actions"><button class="btn outline" onclick="toggleOnline('${d.id}')">${d.online?"오프라인 시뮬레이션":"온라인 시뮬레이션"}</button><button class="btn secondary" onclick="editCounter('${d.id}')">카운터 수동 입력</button></div></section>
+        <div class="section-title"><h2>A/S 이력</h2><span>${jobs.length}건</span></div>
+        ${jobs.length ? jobs.map(a => `<article class="card"><div class="row"><div class="grow"><div class="title">${esc(a.date)} ${esc(a.time)}</div><div class="sub">${esc(a.symptom)} · ${esc(a.technician)}</div></div><span class="badge ${a.status==="완료"?"green":"blue"}">${esc(a.status)}</span></div></article>`).join("") : `<div class="empty">A/S 이력이 없습니다</div>`}
+      </main>`;
+    }
+    function toggleOnline(id) { const d = state.admin.devices.find(x => x.id === id); d.online = !d.online; d.lastSeen = d.online ? "방금 전" : "방금 끊김"; saveState(); render(); }
+    function editCounter(id) {
+      const d = state.admin.devices.find(x => x.id === id);
+      const v = prompt("새 카운터 값", String(d.counter)); if (v === null) return;
+      const n = Number(String(v).replace(/\D/g,"")); if (!n || n < d.counter) return toast("현재 카운터보다 작을 수 없습니다");
+      d.counter = n; d.lastSeen = "수동 입력"; saveState(); render(); toast("카운터를 갱신했습니다");
+    }
+
+    function adminInvoiceIssue() {
+      const A = state.admin, cid = state.selectedId || A.customers[0].id, c = A.customers.find(x => x.id === cid);
+      return `${topBar("청구서 발행", true, "customers")}<main class="screen">
+        <div class="notice">계약 단가로 금액을 계산하고, 발행 즉시 외상매출금·매출·부가세예수금 분개가 생성됩니다. 한빛디자인에 발행하면 고객 앱에도 청구서가 표시됩니다.</div>
+        <form onsubmit="issueInvoice(event)"><section class="card">
+          <label>고객</label><select name="customerId" onchange="go('invoiceIssue',this.value)">${A.customers.map(x => `<option value="${x.id}" ${x.id===cid?"selected":""}>${esc(x.name)}</option>`).join("")}</select>
+          <label>청구 월</label><input name="month" type="month" value="2026-12" required>
+          <label>흑백 사용 매수 (기본 ${num(c.monoIncluded)}매 포함)</label><input name="mono" inputmode="numeric" value="${c.monoIncluded + 1200}" required>
+          <label>컬러 사용 매수 (기본 ${num(c.colorIncluded)}매 포함)</label><input name="color" inputmode="numeric" value="${c.colorIncluded + 150}" required>
+          <div class="line"></div>
+          <div class="kv"><span>기본료</span><b>${money(c.baseFee)}</b></div>
+          <div class="kv"><span>초과 단가</span><b>흑백 ${c.monoRate}원 · 컬러 ${c.colorRate}원</b></div>
+        </section><button class="btn primary" type="submit">발행 (자동 분개)</button></form>
+      </main>`;
+    }
+    function issueInvoice(e) {
+      e.preventDefault();
+      const f = new FormData(e.target), A = state.admin, c = A.customers.find(x => x.id === f.get("customerId"));
+      const mono = Math.max(0, Number(f.get("mono")) - c.monoIncluded), color = Math.max(0, Number(f.get("color")) - c.colorIncluded);
+      const monoFee = mono * c.monoRate, colorFee = color * c.colorRate;
+      const supply = c.baseFee + monoFee + colorFee, vat = Math.floor(supply / 10), total = supply + vat;
+      const [y, m] = String(f.get("month")).split("-"); const id = `INV-${y}${m}-${c.id}`;
+      if (A.journal.some(j => j.source === id)) return toast("이미 발행된 청구 월입니다");
+      try { postJournal(TODAY, `${Number(m)}월 청구서 발행 · ${c.name}`, c.name, [["1020",total,0],["4010",0,c.baseFee],["4020",0,monoFee + colorFee],["2020",0,vat]], id); }
+      catch (err) { return toast(err.message); }
+      if (c.id === state.customer.id) {
+        state.customer.invoices.unshift({ id, number:`${y}-${m}-${String(A.journal.length).padStart(5,"0")}`, month:`${y}년 ${Number(m)}월`, due:`${y}-${m}-10`, status:"미납", supply, vat, total, lines:[["기본 임대료",c.baseFee],["흑백 초과 사용료",monoFee],["컬러 초과 사용료",colorFee]] });
+        state.customer.notifications.unshift({ id: nextId("N"), title:`${Number(m)}월 청구서가 발행되었습니다`, detail:`납부 금액 ${money(total)}`, read:false });
+      }
+      saveState(); go("customerDetail", c.id); toast(`${c.name} ${money(total)} 청구서를 발행했습니다`);
+    }
+
+    /* 재고 */
+    function adminInventory() {
+      const A = state.admin, sub = state.sub || "list";
+      const low = A.inventory.filter(p => p.qty < p.safety).length;
+      return `${topBar("재고관리")}<main class="screen">
+        <div class="grid3"><div class="metric"><small>품목</small><strong>${A.inventory.length}종</strong></div><div class="metric"><small>부족</small><strong style="color:${low?"var(--bad)":"var(--good)"}">${low}건</strong></div><div class="metric"><small>평가액</small><strong style="font-size:15px">${money(inventoryValue())}</strong></div></div>
+        <div class="actions"><button class="btn primary" onclick="go('stockMove',null,'입고')">입고</button><button class="btn secondary" onclick="go('stockMove',null,'출고')">출고·불출·조정</button></div>
+        <div class="tab-row"><button class="chip ${sub==="list"?"on":""}" onclick="setSub('list')">품목</button><button class="chip ${sub==="moves"?"on":""}" onclick="setSub('moves')">입출고 이력</button></div>
+        ${sub === "moves" ? stockMoveTable(A.stockMoves.slice().reverse()) :
+          A.inventory.map(p => `<article class="card tap" onclick="go('partDetail','${p.id}')"><div class="row"><div class="grow"><div class="title">${esc(p.name)}</div><div class="sub">${esc(p.category)} · 위치 ${esc(p.location)} · 단가 ${money(p.cost)}</div></div><div style="text-align:right"><div class="amount">${p.qty}${esc(p.unit)}</div><span class="badge ${p.qty<p.safety?"red":"green"}" style="margin-top:6px">${p.qty<p.safety?"부족":"정상"}</span></div></div></article>`).join("")}
+      </main>`;
+    }
+    function stockMoveTable(moves) {
+      if (!moves.length) return `<div class="empty">이력이 없습니다</div>`;
+      return `<div class="card tbl"><table><tr><th>일자</th><th>품목</th><th>구분</th><th class="num">수량</th><th>메모</th></tr>${moves.map(m => { const p = state.admin.inventory.find(x => x.id === m.partId); const sign = m.type === "입고" ? "+" : m.type === "조정" ? "±" : "−";
+        return `<tr><td>${esc(m.date.slice(5))}</td><td>${esc(p ? p.name : m.partId)}</td><td><span class="badge ${m.type==="입고"?"green":m.type==="조정"?"gray":"amber"}">${esc(m.type)}</span></td><td class="num">${sign}${m.qty}</td><td>${esc(m.memo)}<br><small style="color:var(--muted)">${esc(m.by)}</small></td></tr>`; }).join("")}</table></div>`;
+    }
+    function adminPartDetail() {
+      const p = state.admin.inventory.find(x => x.id === state.selectedId); if (!p) return adminInventory();
+      const moves = state.admin.stockMoves.filter(m => m.partId === p.id).slice().reverse();
+      return `${topBar("품목 상세", true, "inventory")}<main class="screen">
+        <section class="card"><div class="row"><div><div class="title" style="font-size:17px">${esc(p.name)}</div><div class="sub">${esc(p.category)} · ${esc(p.id)}</div></div><span class="badge ${p.qty<p.safety?"red":"green"}">${p.qty<p.safety?"부족":"정상"}</span></div>
+          <div class="line"></div>
+          <div class="kv"><span>현재고</span><b style="font-size:18px">${p.qty}${esc(p.unit)}</b></div><div class="kv"><span>안전재고</span><b>${p.safety}${esc(p.unit)}</b></div>
+          <div class="kv"><span>매입 단가</span><b>${money(p.cost)}</b></div><div class="kv"><span>재고 금액</span><b>${money(p.qty * p.cost)}</b></div><div class="kv"><span>창고 위치</span><b>${esc(p.location)}</b></div>
+          <div class="actions"><button class="btn primary" onclick="go('stockMove','${p.id}','입고')">입고</button><button class="btn secondary" onclick="go('stockMove','${p.id}','출고')">출고·불출</button></div>
+          <button class="btn outline" style="margin-top:9px" onclick="editSafety('${p.id}')">안전재고 변경</button></section>
+        <div class="section-title"><h2>입출고 이력</h2><span>${moves.length}건</span></div>
+        ${stockMoveTable(moves)}
+      </main>`;
+    }
+    function editSafety(id) { const p = state.admin.inventory.find(x => x.id === id); const v = prompt("안전재고 수량", String(p.safety)); if (v === null) return; p.safety = Math.max(0, Number(v) || 0); saveState(); render(); }
+    function adminStockMove() {
+      const A = state.admin, type = state.sub || "입고", pid = state.selectedId || A.inventory[0].id;
+      return `${topBar("재고 " + type, true, "inventory")}<main class="screen">
+        <div class="tab-row">${["입고","출고","불출","조정"].map(t => `<button class="chip ${type===t?"on":""}" onclick="go('stockMove','${pid}','${t}')">${t}</button>`).join("")}</div>
+        <div class="notice">${type==="입고" ? "입고는 매입 분개(재고자산·부가세대급금 / 외상매입금)를 자동 생성합니다." : type==="불출" ? "불출은 기사 차량 재고로 이동하는 것으로, 회계 분개 없이 수량만 차감합니다." : type==="조정" ? "실사 차이를 맞출 때 사용합니다. 차이 금액은 소모품비로 처리합니다." : "출고는 A/S 사용으로 보고, 수선원가 / 재고자산 분개를 생성합니다."}</div>
+        <form onsubmit="submitStockMove(event)"><section class="card">
+          <input type="hidden" name="type" value="${type}">
+          <label>품목</label><select name="partId">${A.inventory.map(p => `<option value="${p.id}" ${p.id===pid?"selected":""}>${esc(p.name)} (현재 ${p.qty}${esc(p.unit)})</option>`).join("")}</select>
+          <label>${type==="조정" ? "실사 수량 (현재고를 이 값으로 맞춤)" : "수량"}</label><input name="qty" inputmode="numeric" value="1" required>
+          ${type==="입고" ? `<label>매입처</label><input name="party" value="오피스서플라이"><label>매입 단가 (공급가액, 원)</label><input name="cost" inputmode="numeric" value="${A.inventory.find(p => p.id === pid).cost}">` : ""}
+          ${type==="출고" ? `<label>고객</label><select name="party">${A.customers.map(c => `<option>${esc(c.name)}</option>`).join("")}</select>` : ""}
+          ${type==="불출" ? `<label>기사</label><input name="party" value="김민수">` : ""}
+          <label>메모</label><input name="memo" placeholder="예: 정기 교체, 실사 차이">
+        </section><button class="btn primary" type="submit">${type} 처리</button></form>
+      </main>`;
+    }
+    function submitStockMove(e) {
+      e.preventDefault();
+      const f = new FormData(e.target), A = state.admin, type = f.get("type"), p = A.inventory.find(x => x.id === f.get("partId"));
+      const qty = Number(String(f.get("qty")).replace(/\D/g,"")); if (!qty && type !== "조정") return toast("수량을 입력하세요");
+      const party = String(f.get("party") || ""), memo = String(f.get("memo") || "") || `${type} 처리`;
+      try {
+        if (type === "입고") {
+          const cost = Number(String(f.get("cost")).replace(/\D/g,"")) || p.cost;
+          const supply = cost * qty, vat = Math.floor(supply / 10);
+          p.cost = Math.round((p.cost * p.qty + supply) / (p.qty + qty)); p.qty += qty;
+          postJournal(TODAY, `${p.name} 매입 ${qty}${p.unit}`, party, [["1030",supply,0],["1040",vat,0],["2010",0,supply + vat]]);
+        } else if (type === "출고") {
+          if (p.qty < qty) throw new Error("현재고보다 많이 출고할 수 없습니다");
+          p.qty -= qty; postJournal(TODAY, `A/S 부품 사용 · ${party} ${p.name}`, party, [["5010",p.cost * qty,0],["1030",0,p.cost * qty]]);
+        } else if (type === "불출") {
+          if (p.qty < qty) throw new Error("현재고보다 많이 불출할 수 없습니다");
+          p.qty -= qty;
+        } else {
+          const diff = qty - p.qty; if (diff === 0) return toast("변동 없음");
+          if (diff < 0) postJournal(TODAY, `재고 실사 감모 · ${p.name}`, "", [["5070",p.cost * -diff,0],["1030",0,p.cost * -diff]]);
+          else postJournal(TODAY, `재고 실사 증가 · ${p.name}`, "", [["1030",p.cost * diff,0],["5070",0,p.cost * diff]]);
+          p.qty = qty;
+        }
+      } catch (err) { return toast(err.message); }
+      A.stockMoves.push({ id: nextId("M"), date: TODAY, partId: p.id, type, qty, memo: party ? `${party} · ${memo}` : memo, by: A.manager.replace(" 대표","") });
+      saveState(); go("partDetail", p.id); toast(`${p.name} ${type} 완료`);
+    }
+
+    /* 회계 */
+    function adminAccounting() {
+      const sub = state.sub || "journal";
+      const tabs = [["journal","분개장"],["ledger","총계정원장"],["party","거래처원장"],["tb","시산표"],["pl","손익계산서"],["bs","재무상태표"],["close","월 마감"]];
+      const views = { journal: accJournal, ledger: accLedger, party: accParty, tb: accTrialBalance, pl: accPL, bs: accBS, close: accClose };
+      return `${topBar("회계")}<main class="screen">
+        <div class="tab-row">${tabs.map(([k,l]) => `<button class="chip ${sub===k?"on":""}" onclick="setSub('${k}')">${l}</button>`).join("")}</div>
+        ${(views[sub] || accJournal)()}
+      </main>`;
+    }
+    function accJournal() {
+      const J = state.admin.journal.slice().reverse();
+      return `<button class="btn primary" onclick="go('journalNew')">거래 입력</button><div style="height:10px"></div>
+        ${J.map(j => `<article class="card"><div class="row"><div class="grow"><div class="title">${esc(j.memo)}</div><div class="sub">${esc(j.date)}${j.party ? " · " + esc(j.party) : ""}${j.source ? " · 자동" : ""}</div></div>${state.admin.closedMonths.includes(monthOf(j.date)) ? `<span class="badge gray">마감</span>` : `<button class="btn outline sm" onclick="reverseJournal('${j.id}')">역분개</button>`}</div>
+          <table style="margin-top:8px">${j.lines.map(([c,d,cr]) => `<tr><td style="${d?"":"padding-left:22px"}">${esc(c)} ${esc(accountName(c))}</td><td class="num">${d ? num(d) : ""}</td><td class="num">${cr ? num(cr) : ""}</td></tr>`).join("")}</table></article>`).join("")}`;
+    }
+    function reverseJournal(id) {
+      const j = state.admin.journal.find(x => x.id === id); if (!j || !confirm(`"${j.memo}" 분개를 역분개할까요?`)) return;
+      try { postJournal(TODAY, `[역분개] ${j.memo}`, j.party, j.lines.map(([c,d,cr]) => [c,cr,d])); } catch (e) { return toast(e.message); }
+      saveState(); render(); toast("역분개를 생성했습니다");
+    }
+    function accLedger() {
+      const b = balances(), code = state.selectedId || "1010";
+      let run = 0;
+      const rows = state.admin.journal.filter(j => j.lines.some(l => l[0] === code)).map(j => { const l = j.lines.filter(x => x[0] === code); const d = l.reduce((s,x) => s + x[1], 0), c = l.reduce((s,x) => s + x[2], 0); run += (accountType(code)==="자산"||accountType(code)==="비용") ? d - c : c - d; return `<tr><td>${esc(j.date.slice(5))}</td><td>${esc(j.memo)}</td><td class="num">${d?num(d):""}</td><td class="num">${c?num(c):""}</td><td class="num">${num(run)}</td></tr>`; });
+      return `<select onchange="state.selectedId=this.value;saveState();render()">${state.admin.accounts.map(a => `<option value="${a[0]}" ${a[0]===code?"selected":""}>${a[0]} ${esc(a[1])} (${esc(a[2])})</option>`).join("")}</select>
+        <div class="card tbl" style="margin-top:10px"><table><tr><th>일자</th><th>적요</th><th class="num">차변</th><th class="num">대변</th><th class="num">잔액</th></tr>${rows.join("") || `<tr><td colspan="5" class="empty">거래 없음</td></tr>`}<tr class="total"><td colspan="4">잔액</td><td class="num">${num(netBalance(code,b))}</td></tr></table></div>`;
+    }
+    function accParty() {
+      const names = [...new Set(state.admin.journal.map(j => j.party).filter(Boolean))];
+      return `<div class="card tbl"><table><tr><th>거래처</th><th class="num">미수금</th><th class="num">미지급금</th></tr>${names.map(n => { const b = partyBalance(n); return `<tr><td>${esc(n)}</td><td class="num" style="color:${b.ar>0?"var(--bad)":"inherit"}">${num(b.ar)}</td><td class="num">${num(b.ap)}</td></tr>`; }).join("")}
+        <tr class="total"><td>합계</td><td class="num">${num(names.reduce((s,n) => s + partyBalance(n).ar, 0))}</td><td class="num">${num(names.reduce((s,n) => s + partyBalance(n).ap, 0))}</td></tr></table></div>
+        <div class="notice">미수금 = 외상매출금 잔액, 미지급금 = 외상매입금 잔액. 고객 앱에서 데모 결제하면 해당 거래처의 미수금이 줄어듭니다.</div>`;
+    }
+    function accTrialBalance() {
+      const b = balances(); let td = 0, tc = 0, bd = 0, bc = 0;
+      const rows = state.admin.accounts.filter(a => b[a[0]]).map(a => { const x = b[a[0]]; const n = x.dr - x.cr; td += x.dr; tc += x.cr; if (n > 0) bd += n; else bc += -n; return `<tr><td>${a[0]} ${esc(a[1])}</td><td class="num">${num(x.dr)}</td><td class="num">${num(x.cr)}</td><td class="num">${n>0?num(n):""}</td><td class="num">${n<0?num(-n):""}</td></tr>`; });
+      return `<div class="card tbl"><table><tr><th>계정</th><th class="num">차변합계</th><th class="num">대변합계</th><th class="num">차변잔액</th><th class="num">대변잔액</th></tr>${rows.join("")}<tr class="total"><td>합계</td><td class="num">${num(td)}</td><td class="num">${num(tc)}</td><td class="num">${num(bd)}</td><td class="num">${num(bc)}</td></tr></table></div>
+        <div class="notice ${td===tc&&bd===bc?"ok":"bad"}">${td===tc&&bd===bc ? "차변과 대변이 일치합니다." : "차대 불일치! 분개를 확인하세요."}</div>`;
+    }
+    function accPL() {
+      const b = balances(); const rev = state.admin.accounts.filter(a => a[2]==="수익"), exp = state.admin.accounts.filter(a => a[2]==="비용");
+      const tr = sumType("수익", b), te = sumType("비용", b);
+      return `<div class="card tbl"><table><tr><th>구분</th><th class="num">금액</th></tr>
+        <tr><td><b>매출</b></td><td></td></tr>${rev.map(a => `<tr><td style="padding-left:20px">${esc(a[1])}</td><td class="num">${num(netBalance(a[0],b))}</td></tr>`).join("")}<tr class="total"><td>매출 합계</td><td class="num">${num(tr)}</td></tr>
+        <tr><td><b>비용</b></td><td></td></tr>${exp.map(a => `<tr><td style="padding-left:20px">${esc(a[1])}</td><td class="num">${num(netBalance(a[0],b))}</td></tr>`).join("")}<tr class="total"><td>비용 합계</td><td class="num">${num(te)}</td></tr>
+        <tr class="total"><td>당기순이익</td><td class="num" style="color:${tr-te>=0?"var(--good)":"var(--bad)"}">${num(tr - te)}</td></tr></table></div>
+        <div class="notice">기초 잔액 이후 누적 기준입니다. 데모에서는 매출·비용 계정이 11월 거래만 포함합니다.</div>`;
+    }
+    function accBS() {
+      const b = balances(); const grp = t => state.admin.accounts.filter(a => a[2]===t && netBalance(a[0],b) !== 0);
+      const ta = sumType("자산", b), tl = sumType("부채", b), te = sumType("자본", b), ni = sumType("수익", b) - sumType("비용", b);
+      const sec = (t, list) => `<tr><td><b>${t}</b></td><td></td></tr>${list.map(a => `<tr><td style="padding-left:20px">${esc(a[1])}</td><td class="num">${num(netBalance(a[0],b))}</td></tr>`).join("")}`;
+      return `<div class="card tbl"><table><tr><th>구분</th><th class="num">금액</th></tr>
+        ${sec("자산", grp("자산"))}<tr class="total"><td>자산 총계</td><td class="num">${num(ta)}</td></tr>
+        ${sec("부채", grp("부채"))}<tr class="total"><td>부채 총계</td><td class="num">${num(tl)}</td></tr>
+        ${sec("자본", grp("자본"))}<tr><td style="padding-left:20px">당기순이익</td><td class="num">${num(ni)}</td></tr><tr class="total"><td>자본 총계</td><td class="num">${num(te + ni)}</td></tr>
+        <tr class="total"><td>부채와 자본 총계</td><td class="num">${num(tl + te + ni)}</td></tr></table></div>
+        <div class="notice ${ta === tl + te + ni ? "ok" : "bad"}">${ta === tl + te + ni ? "자산 = 부채 + 자본이 일치합니다." : "재무상태표 불일치! 분개를 확인하세요."}</div>`;
+    }
+    function accClose() {
+      const months = ["2026-10","2026-11","2026-12"];
+      return months.map(m => { const closed = state.admin.closedMonths.includes(m); const cnt = state.admin.journal.filter(j => monthOf(j.date) === m).length;
+        return `<article class="card"><div class="row"><div class="grow"><div class="title">${m.replace("-","년 ")}월</div><div class="sub">분개 ${cnt}건</div></div>${closed ? `<button class="btn outline sm" onclick="toggleClose('${m}')">마감 해제</button>` : `<button class="btn primary sm" onclick="toggleClose('${m}')">마감</button>`}</div><div class="sub">${closed ? "마감됨 · 이 기간 분개는 입력·역분개할 수 없습니다" : "열림"}</div></article>`; }).join("") +
+        `<div class="notice">마감 전 체크: 시산표 차대 일치, 거래처원장 미수금 확인, 재고 실사 반영. 실제 운영판에서는 세무대리인 확인 후 마감합니다.</div>`;
+    }
+    function toggleClose(m) {
+      const i = state.admin.closedMonths.indexOf(m);
+      if (i >= 0) { if (!confirm(m + " 마감을 해제할까요?")) return; state.admin.closedMonths.splice(i,1); }
+      else { if (!confirm(m + " 기간을 마감할까요? 이후 이 기간에는 분개를 입력할 수 없습니다.")) return; state.admin.closedMonths.push(m); }
+      saveState(); render();
+    }
+    function adminJournalNew() {
+      const A = state.admin, kind = state.sub || "income";
+      const kinds = [["income","입금"],["expense","경비 지출"],["purchase","외상 매입"],["pay","매입 대금 지급"],["manual","직접 분개"]];
+      const opts = A.accounts.map(a => `<option value="${a[0]}">${a[0]} ${esc(a[1])}</option>`).join("");
+      const parties = [...new Set([...A.customers.map(c => c.name), ...A.journal.map(j => j.party).filter(Boolean)])];
+      const body = {
+        income: `<label>거래처 (고객)</label><select name="party">${A.customers.map(c => `<option>${esc(c.name)}</option>`).join("")}</select><label>입금액</label><input name="amount" inputmode="numeric" value="82500" required><div class="notice" style="margin-top:12px">보통예금 / 외상매출금</div>`,
+        expense: `<label>비용 계정</label><select name="account">${A.accounts.filter(a => a[2]==="비용").map(a => `<option value="${a[0]}">${esc(a[1])}</option>`).join("")}</select><label>지출액 (부가세 포함)</label><input name="amount" inputmode="numeric" value="110000" required><label><input type="checkbox" name="vat" checked style="width:auto;margin-right:6px">세금계산서 수취 (부가세대급금 분리)</label><div class="notice" style="margin-top:12px">비용 · 부가세대급금 / 보통예금</div>`,
+        purchase: `<label>매입처</label><input name="party" value="오피스서플라이" list="parties"><datalist id="parties">${parties.map(p => `<option value="${esc(p)}">`).join("")}</datalist><label>매입액 (부가세 포함)</label><input name="amount" inputmode="numeric" value="220000" required><div class="notice" style="margin-top:12px">재고자산 · 부가세대급금 / 외상매입금. 수량 반영은 재고 입고 화면을 사용하세요.</div>`,
+        pay: `<label>매입처</label><input name="party" value="오피스서플라이" list="parties"><datalist id="parties">${parties.map(p => `<option value="${esc(p)}">`).join("")}</datalist><label>지급액</label><input name="amount" inputmode="numeric" value="495000" required><div class="notice" style="margin-top:12px">외상매입금 / 보통예금</div>`,
+        manual: `<label>거래처 (선택)</label><input name="party" list="parties"><datalist id="parties">${parties.map(p => `<option value="${esc(p)}">`).join("")}</datalist>
+          <label>차변 계정</label><select name="dr1">${opts}</select><label>차변 금액</label><input name="dr1a" inputmode="numeric" value="0">
+          <label>차변 계정 2 (선택)</label><select name="dr2"><option value="">없음</option>${opts}</select><label>차변 금액 2</label><input name="dr2a" inputmode="numeric" value="0">
+          <label>대변 계정</label><select name="cr1">${opts}</select><label>대변 금액</label><input name="cr1a" inputmode="numeric" value="0">
+          <label>대변 계정 2 (선택)</label><select name="cr2"><option value="">없음</option>${opts}</select><label>대변 금액 2</label><input name="cr2a" inputmode="numeric" value="0">`
+      }[kind];
+      return `${topBar("거래 입력", true, "accounting")}<main class="screen">
+        <div class="tab-row">${kinds.map(([k,l]) => `<button class="chip ${kind===k?"on":""}" onclick="go('journalNew',null,'${k}')">${l}</button>`).join("")}</div>
+        <form onsubmit="submitJournal(event)"><section class="card"><input type="hidden" name="kind" value="${kind}">
+          <label>일자</label><input name="date" type="date" value="${TODAY}" required>
+          <label>적요</label><input name="memo" placeholder="거래 내용" required>
+          ${body}
+        </section><button class="btn primary" type="submit">분개 저장</button></form>
+      </main>`;
+    }
+    function submitJournal(e) {
+      e.preventDefault();
+      const f = new FormData(e.target), kind = f.get("kind"), date = String(f.get("date")), memo = String(f.get("memo")), party = String(f.get("party") || "");
+      const amt = Number(String(f.get("amount") || "0").replace(/\D/g,""));
+      let lines;
+      try {
+        if (kind === "income") lines = [["1010",amt,0],["1020",0,amt]];
+        else if (kind === "expense") { const vat = f.get("vat") ? Math.floor(amt / 11) : 0; lines = [[String(f.get("account")),amt - vat,0]]; if (vat) lines.push(["1040",vat,0]); lines.push(["1010",0,amt]); }
+        else if (kind === "purchase") { const vat = Math.floor(amt / 11); lines = [["1030",amt - vat,0],["1040",vat,0],["2010",0,amt]]; }
+        else if (kind === "pay") lines = [["2010",amt,0],["1010",0,amt]];
+        else {
+          lines = [];
+          const n = k => Number(String(f.get(k) || "0").replace(/\D/g,""));
+          if (n("dr1a")) lines.push([String(f.get("dr1")),n("dr1a"),0]); if (f.get("dr2") && n("dr2a")) lines.push([String(f.get("dr2")),n("dr2a"),0]);
+          if (n("cr1a")) lines.push([String(f.get("cr1")),0,n("cr1a")]); if (f.get("cr2") && n("cr2a")) lines.push([String(f.get("cr2")),0,n("cr2a")]);
+          if (lines.length < 2) throw new Error("차변과 대변을 모두 입력하세요");
+        }
+        if (kind !== "manual" && !amt) throw new Error("금액을 입력하세요");
+        postJournal(date, memo, party, lines);
+      } catch (err) { return toast(err.message); }
+      saveState(); go("accounting", null, "journal"); toast("분개를 저장했습니다");
+    }
+
+    /* ---------- 기사 ---------- */
+    function techRoute() {
+      if (state.route === "job") return techJob();
+      if (state.route === "report") return techReport();
+      if (state.route === "outbox") return techOutbox();
+      if (state.route === "settings") return settingsScreen();
+      return techHome();
+    }
+    function techHome() {
+      const jobs = state.technician.jobs;
+      return `${topBar("오늘 일정")}<main class="screen">
+        <section class="hero"><h1>${esc(state.technician.name)}님</h1><p>오늘 배정 ${jobs.length}건 · 완료 ${jobs.filter(x => x.status==="완료").length}건</p></section>
+        <div class="section-title"><h2>2026년 11월 30일</h2><span>서울 지역</span></div>
+        ${jobs.map(jobCard).join("")}
+      </main>`;
+    }
+    function jobCard(j) {
+      const cls = j.status === "완료" ? "green" : j.status === "진행 중" ? "blue" : j.status === "보고 대기" ? "amber" : "gray";
+      return `<article class="card tap" onclick="go('job','${j.id}')"><div class="row"><div class="grow"><div class="title">${esc(j.time)} · ${esc(j.customer)}</div><div class="sub">${esc(j.device)}<br>${esc(j.symptom)}</div></div><span class="badge ${cls}">${esc(j.status)}</span></div><div class="sub" style="margin-top:10px">${esc(j.address)}</div></article>`;
+    }
+    function selectedJob() { return state.technician.jobs.find(x => x.id === state.selectedId); }
+    function techJob() {
+      const j = selectedJob(); if (!j) return techHome();
+      return `${topBar("작업 상세", true)}<main class="screen">
+        <section class="card"><div class="row"><div><div class="title">${esc(j.customer)}</div><div class="sub">${esc(j.id)} · ${esc(j.time)}</div></div><span class="badge ${j.priority==="긴급"?"red":"gray"}">${esc(j.priority)}</span></div>
+          <div class="line"></div><div class="kv"><span>주소</span><b>${esc(j.address)}</b></div><div class="kv"><span>연락처</span><b>${esc(j.phone)}</b></div>
+          <div class="actions"><a class="btn outline" href="tel:${j.phone.replace(/[^0-9+]/g,"")}">전화</a><a class="btn outline" href="geo:0,0?q=${encodeURIComponent(j.address)}">길찾기</a></div></section>
+        <section class="card"><div class="title">장비 정보</div><div class="kv"><span>모델</span><b>${esc(j.device)}</b></div><div class="kv"><span>일련번호</span><b>${esc(j.serial)}</b></div><div class="kv"><span>최근 카운터</span><b>${num(j.counter)}</b></div></section>
+        <section class="card"><div class="title">접수 증상</div><p class="sub" style="font-size:15px;color:var(--text)">${esc(j.symptom)}</p>${j.note ? `<div class="notice" style="margin:10px 0 0">${esc(j.note)}</div>` : ""}</section>
+        ${j.report ? `<section class="card"><div class="row"><div class="title">완료 보고서</div><span class="badge green">전송 완료</span></div>
+            <div class="kv"><span>조치</span><b>${esc(j.report.action)}</b></div><div class="kv"><span>작업 후</span><b>${num(j.report.counterAfter)}</b></div>
+            <div class="kv"><span>부품</span><b>${j.report.parts.length ? j.report.parts.map(p => esc(p.name) + " " + p.qty).join(", ") : "없음"}</b></div><div class="kv"><span>서명자</span><b>${esc(j.report.signer || "-")}</b></div></section>`
+          : j.status === "보고 대기" ? `<div class="notice">보고서가 대기열에 있습니다. 대기열 탭에서 전송하세요.</div>`
+          : `<button class="btn primary" onclick="startAndReport('${j.id}')">${j.status==="진행 중"?"작업 보고서 작성":"작업 시작"}</button>`}
+      </main>`;
+    }
+    function startAndReport(id) { const job = state.technician.jobs.find(x => x.id === id); job.status = "진행 중"; const a = state.admin.assignments.find(x => x.id === id); if (a) a.status = "진행 중"; saveState(); go("report", id); }
+    function techReport() {
+      const j = selectedJob(); if (!j) return techHome();
+      return `${topBar("작업 보고서", true)}<main class="screen">
+        <div class="notice">제출한 보고서는 먼저 기기 대기열에 저장됩니다. 전송하면 사용 부품이 관리자 재고에서 차감되고 수선원가 분개가 생깁니다.</div>
+        <form onsubmit="saveReport(event)"><section class="card">
+          <div class="title">${esc(j.customer)} · ${esc(j.device)}</div>
+          <label for="counterAfter">작업 후 카운터</label><input id="counterAfter" name="counterAfter" inputmode="numeric" value="${esc(j.counter)}" required>
+          <label for="action">조치 내용</label><textarea id="action" name="action" placeholder="점검 및 조치 내용을 입력하세요" required></textarea>
+          <label>사용 부품 (관리자 재고 연동)</label>
+          ${state.admin.inventory.map(p => `<div class="row" style="margin:6px 0"><span class="grow" style="font-size:13px">${esc(p.name)} <small style="color:var(--muted)">(재고 ${p.qty})</small></span><input name="part_${p.id}" inputmode="numeric" value="0" style="width:70px;text-align:center;padding:8px"></div>`).join("")}
+          <label for="signer">고객 확인자</label><input id="signer" name="signer" placeholder="고객 담당자 이름">
+        </section><button class="btn primary" type="submit">대기열에 저장</button></form>
+      </main>`;
+    }
+    function saveReport(e) {
+      e.preventDefault();
+      const j = selectedJob(), f = new FormData(e.target);
+      const counterAfter = String(f.get("counterAfter") || "").replace(/\D/g,"");
+      if (!counterAfter) return toast("작업 후 카운터를 입력하세요");
+      if (Number(counterAfter) < Number(j.counter)) return toast("작업 후 카운터가 이전보다 작습니다");
+      const parts = state.admin.inventory.map(p => ({ partId: p.id, name: p.name, qty: Number(String(f.get("part_" + p.id) || "0").replace(/\D/g,"")) })).filter(p => p.qty > 0);
+      const over = parts.find(p => p.qty > state.admin.inventory.find(x => x.id === p.partId).qty);
+      if (over) return toast(`${over.name} 재고가 부족합니다`);
+      state.technician.outbox.unshift({ id: nextId("R"), jobId: j.id, customer: j.customer, action: String(f.get("action") || ""), counterAfter, parts, signer: String(f.get("signer") || ""), savedAt: nowText() });
+      j.status = "보고 대기"; saveState(); go("outbox"); toast("보고서를 대기열에 저장했습니다");
+    }
+    function techOutbox() {
+      const items = state.technician.outbox;
+      return `${topBar("전송 대기열")}<main class="screen">
+        <div class="notice">백엔드가 없는 데모이므로 "모두 전송"은 기기 내부 상태만 갱신합니다. 전송 시 관리자 재고·회계·고객 A/S 상태에 반영됩니다.</div>
+        ${items.length ? `<button class="btn primary" onclick="sendAllReports()">데모로 모두 전송</button><div style="height:12px"></div>
+          ${items.map(x => `<article class="card"><div class="row"><div class="title">${esc(x.customer)}</div><span class="badge amber">전송 대기</span></div><div class="sub">${esc(x.action)}</div><div class="sub">부품: ${x.parts.length ? x.parts.map(p => esc(p.name) + " " + p.qty).join(", ") : "없음"}</div><div class="sub">${esc(x.savedAt)}</div></article>`).join("")}`
+        : `<div class="empty">전송 대기 중인 보고서가 없습니다.</div>`}
+      </main>`;
+    }
+    function sendAllReports() {
+      if (!state.technician.outbox.length) return;
+      state.technician.outbox.forEach(r => {
+        const job = state.technician.jobs.find(x => x.id === r.jobId); if (!job) return;
+        job.status = "완료"; job.counter = r.counterAfter;
+        job.report = { action: r.action, counterAfter: r.counterAfter, parts: r.parts, signer: r.signer, savedAt: r.savedAt };
+        onReportSent(job, job.report);
+      });
+      state.technician.outbox = []; saveState(); render(); toast("모든 보고서를 전송했습니다");
+    }
+
+    /* ---------- 고객 ---------- */
+    function customerRoute() {
+      switch (state.route) {
+        case "invoices": return invoiceList();
+        case "invoice": return invoiceDetail();
+        case "services": return serviceList();
+        case "serviceDetail": return serviceDetail();
+        case "serviceNew": return serviceNew();
+        case "notifications": return notifications();
+        case "settings": return settingsScreen();
+        default: return customerHome();
+      }
+    }
+    function customerDevices() { return state.admin.devices.filter(d => d.customerId === state.customer.id); }
+    function customerHome() {
+      const c = state.customer, devices = customerDevices();
+      const unpaid = c.invoices.filter(x => x.status === "미납").reduce((a,x) => a + x.total, 0);
+      const unread = c.notifications.filter(n => !n.read).length;
+      return `${topBar("Count")}<main class="screen">
+        <section class="hero"><h1>${esc(c.name)}</h1><p>장비와 청구 내역을 한곳에서 확인하세요.${unread ? ` 읽지 않은 알림 ${unread}건` : ""}</p></section>
+        <div class="section-title"><h2>이용 현황</h2></div>
+        <div class="grid2"><div class="metric"><small>이번 달 예상 요금</small><strong>${money(132400)}</strong></div><div class="metric" onclick="go('invoices')"><small>미납 금액</small><strong style="color:${unpaid?"var(--bad)":"var(--good)"}">${money(unpaid)}</strong></div></div>
+        <div class="section-title"><h2>설치 장비</h2><span>${devices.length}대</span></div>
+        ${devices.map(d => `<article class="card"><div class="row"><span class="dot ${d.online?"":"off"}"></span><div class="grow"><div class="title">${esc(d.model)}</div><div class="sub">${esc(d.location)} · 카운터 ${num(d.counter)} · ${esc(d.lastSeen)}</div></div><span class="badge ${d.online?"green":"gray"}">${d.online?"온라인":"오프라인"}</span></div></article>`).join("")}
+        <button class="btn primary" onclick="go('serviceNew')">A/S 접수</button>
+      </main>`;
+    }
+    function invoiceList() {
+      return `${topBar("청구서")}<main class="screen">
+        ${state.customer.invoices.map(inv => `<article class="card tap" onclick="go('invoice','${inv.id}')"><div class="row"><div class="grow"><div class="title">${esc(inv.month)}</div><div class="sub">${esc(inv.number)} · 납기 ${esc(inv.due)}</div></div><div style="text-align:right"><div class="amount">${money(inv.total)}</div><span class="badge ${inv.status==="납부 완료"?"green":"red"}" style="margin-top:7px">${esc(inv.status)}</span></div></div></article>`).join("")}
+      </main>`;
+    }
+    function selectedInvoice() { return state.customer.invoices.find(x => x.id === state.selectedId); }
+    function invoiceDetail() {
+      const inv = selectedInvoice(); if (!inv) return invoiceList();
+      return `${topBar("청구서 상세", true, "invoices")}<main class="screen">
+        <section class="card"><div class="row"><div><div class="title">${esc(inv.month)}</div><div class="sub">${esc(inv.number)}</div></div><span class="badge ${inv.status==="납부 완료"?"green":"red"}">${esc(inv.status)}</span></div>
+          <div class="line"></div>
+          ${inv.lines.map(([n,a]) => `<div class="row" style="margin:10px 0"><span class="sub" style="margin:0">${esc(n)}</span><b>${money(a)}</b></div>`).join("")}
+          <div class="line"></div>
+          <div class="row"><span>공급가액</span><b>${money(inv.supply)}</b></div><div class="row" style="margin-top:9px"><span>부가세</span><b>${money(inv.vat)}</b></div>
+          <div class="row" style="margin-top:13px;font-size:19px"><strong>합계</strong><strong>${money(inv.total)}</strong></div></section>
+        ${inv.status === "미납" ? `<button class="btn primary" onclick="openPayment()">데모 결제하기</button>` : `<div class="notice ok">납부가 완료된 청구서입니다.</div>`}
+        <button class="btn outline" style="margin-top:9px" onclick="toast('데모에서는 PDF 대신 화면으로 표시합니다')">청구서 보기</button>
+      </main>`;
+    }
+    function openPayment() {
+      const inv = selectedInvoice(); if (!inv) return;
+      sheet(`<h2>데모 결제</h2><p class="sub">실제 카드 정보나 금액은 전송되지 않습니다.</p>
+        <div class="card" style="box-shadow:none;margin-top:15px"><div class="row"><span>결제 금액</span><strong class="amount">${money(inv.total)}</strong></div>
+        <label>결제 수단</label><select id="payMethod"><option>신용·체크카드</option><option>계좌이체</option><option>가상계좌</option><option>간편결제</option></select></div>
+        <button class="btn primary" onclick="completePayment()">결제 완료로 처리</button><button class="btn outline" style="margin-top:8px" onclick="closeSheet()">취소</button>`);
+    }
+    function completePayment() {
+      const inv = selectedInvoice(); if (!inv || inv.status !== "미납") { closeSheet(); return; }
+      inv.status = "납부 완료";
+      state.customer.notifications.unshift({ id: nextId("N"), title:"결제가 완료되었습니다", detail:`${inv.month} 청구서 · ${money(inv.total)}`, read:false });
+      onCustomerPaid(inv);
+      saveState(); closeSheet(); render(); toast("데모 결제가 완료됐습니다. 관리자 회계에 입금이 반영됩니다");
+    }
+    function serviceList() {
+      return `${topBar("A/S")}<main class="screen">
+        <button class="btn primary" onclick="go('serviceNew')">새 A/S 접수</button>
+        <div class="section-title"><h2>접수 내역</h2><span>${state.customer.services.length}건</span></div>
+        ${state.customer.services.map(s => `<article class="card tap" onclick="go('serviceDetail','${s.id}')"><div class="row"><div class="grow"><div class="title">${esc(s.device)}</div><div class="sub">${esc(s.symptom)}<br>${esc(s.created)}</div></div><span class="badge ${s.status==="완료"?"green":"blue"}">${esc(s.status)}</span></div></article>`).join("")}
+      </main>`;
+    }
+    function serviceNew() {
+      return `${topBar("A/S 접수", true, "services")}<main class="screen">
+        <form onsubmit="createService(event)"><section class="card">
+          <label for="deviceId">장비</label><select id="deviceId" name="deviceId" required>${customerDevices().map(d => `<option value="${d.id}">${esc(d.model)} · ${esc(d.location)}</option>`).join("")}</select>
+          <label for="symptom">증상</label><textarea id="symptom" name="symptom" placeholder="문제가 발생하는 상황을 자세히 입력하세요" required></textarea>
+          <label for="preferred">희망 방문일</label><input id="preferred" name="preferred" type="date" value="2026-12-01">
+          <label for="contact">연락처</label><input id="contact" name="contact" type="tel" value="010-1234-5678" required>
+        </section><button class="btn primary" type="submit">접수하기</button></form>
+      </main>`;
+    }
+    function createService(e) {
+      e.preventDefault();
+      const f = new FormData(e.target), device = state.admin.devices.find(x => x.id === f.get("deviceId")), now = nowText();
+      if (!device) return toast("장비를 선택하세요");
+      const svc = { id: nextId("SR"), deviceId: device.id, device: device.model, symptom: String(f.get("symptom")), status:"접수 완료", created: now, timeline:[["접수 완료", now],["희망 방문일 · " + String(f.get("preferred") || "미지정"), now]] };
+      state.customer.services.unshift(svc);
+      state.customer.notifications.unshift({ id: nextId("N"), title:"A/S 접수가 완료되었습니다", detail:`${device.model} · 담당자 배정 대기`, read:false });
+      onServiceCreated(svc);
+      saveState(); go("serviceDetail", svc.id); toast("A/S 접수가 완료됐습니다. 관리자·기사 화면에 표시됩니다");
+    }
+    function selectedService() { return state.customer.services.find(x => x.id === state.selectedId); }
+    function serviceDetail() {
+      const s = selectedService(); if (!s) return serviceList();
+      return `${topBar("A/S 진행", true, "services")}<main class="screen">
+        <section class="card"><div class="row"><div class="title">${esc(s.device)}</div><span class="badge ${s.status==="완료"?"green":"blue"}">${esc(s.status)}</span></div><div class="kv"><span>접수번호</span><b>${esc(s.id)}</b></div><div class="kv"><span>접수 증상</span><b>${esc(s.symptom)}</b></div></section>
+        <section class="card"><div class="title">진행 이력</div><div class="timeline">${s.timeline.map(([t,at]) => `<div><b>${esc(t)}</b><p>${esc(at)}</p></div>`).join("")}</div></section>
+      </main>`;
+    }
+    function notifications() {
+      return `${topBar("알림")}<main class="screen">
+        <div class="section-title"><h2>최근 알림</h2><button class="chip" onclick="markAllRead()">모두 읽음</button></div>
+        ${state.customer.notifications.map(n => `<article class="card tap" onclick="readNotification('${n.id}')"><div class="row"><div class="grow"><div class="title">${esc(n.title)}</div><div class="sub">${esc(n.detail)}</div></div>${n.read ? "" : `<span class="dot"></span>`}</div></article>`).join("")}
+      </main>`;
+    }
+    function readNotification(id) { const n = state.customer.notifications.find(x => x.id === id); if (n) n.read = true; saveState(); render(); }
+    function markAllRead() { state.customer.notifications.forEach(x => x.read = true); saveState(); render(); toast("모든 알림을 읽음 처리했습니다"); }
+
+    /* ---------- 설정 ---------- */
+    function settingsScreen() {
+      const name = state.role === "admin" ? state.admin.manager : state.role === "tech" ? state.technician.name : state.customer.name;
+      const org = state.role === "admin" ? state.admin.company : state.role === "tech" ? state.technician.organisation : "고객 계정 데모";
+      return `${topBar("설정")}<main class="screen">
+        <section class="card"><div class="title">${esc(name)}</div><div class="sub">${esc(org)}</div>
+          <div class="kv"><span>앱 버전</span><b>2.1.0</b></div><div class="kv"><span>저장 방식</span><b>이 기기의 로컬 저장소</b></div><div class="kv"><span>서버 연결</span><b>사용하지 않음</b></div></section>
+        <div class="grid2"><button class="btn outline" onclick="setRole('admin')">관리자</button><button class="btn outline" onclick="setRole('tech')">기사</button></div>
+        <button class="btn outline" style="margin-top:9px" onclick="setRole('customer')">고객</button>
+        <button class="btn danger" style="margin-top:10px" onclick="resetDemo()">샘플 데이터 초기화</button>
+        <div class="notice" style="margin-top:14px">이 APK는 기능 확인용 디버그 앱입니다. 실제 서비스 출시에는 서버 API, 로그인·권한, 암호화 저장, 실제 결제, 전자세금계산서 전송, 개인정보처리방침과 정식 서명이 추가돼야 합니다.</div>
+      </main>`;
+    }
+
+    window.addEventListener("error", ev => { console.error(ev.error || ev.message); toast("화면 처리 중 오류가 발생했습니다"); });
+    render();
+  </script>
+</body>
+</html>
