@@ -866,5 +866,355 @@
     window.addEventListener("error", ev => { console.error(ev.error || ev.message); toast("화면 처리 중 오류가 발생했습니다"); });
     render();
   </script>
+  <script>
+/* Count 통합 데모 v2.2.1 추가 모듈: CSV 가져오기 · JSON 백업/복원 · T맵/카카오맵 길찾기 */
+(function () {
+  "use strict";
+  const IMPORT_VERSION = "2.2.1";
+  let importSession = null;
+  const IMPORT_TYPES = { customers:"거래처·계약", devices:"장비·일련번호·카운터", inventory:"재고 품목·수량", receivables:"미수금 잔액", journal:"회계 분개" };
+  const FIELD_ALIASES = {
+    customerName:["거래처명","거래처","상호","상호명","업체명","회사명","고객명","고객사","법인명","사업자명","accountname","customer","customername","company","companyname","client","clientname"],
+    contact:["담당자","담당자명","대표자","대표자명","성명","contact","contactname","manager","managername","owner"],
+    phone:["전화","전화번호","연락처","휴대전화","핸드폰","휴대폰","tel","telephone","phone","mobile"],
+    address:["주소","사업장주소","설치주소","도로명주소","address","companyaddress"],
+    contractStart:["계약시작일","계약시작","시작일","임대시작일","렌탈시작일","contractstart","startdate"],
+    contractEnd:["계약종료일","계약종료","종료일","만료일","임대종료일","contractend","enddate","expirydate"],
+    baseFee:["기본료","월기본료","월임대료","임대료","렌탈료","월렌탈료","basefee","monthlyfee","rentalfee"],
+    monoIncluded:["흑백기본매수","흑백기본","흑백약정매수","흑백무료매수","monoincluded","bwincluded","blackincluded"],
+    colorIncluded:["컬러기본매수","컬러기본","컬러약정매수","컬러무료매수","colorincluded"],
+    monoRate:["흑백단가","흑백초과단가","흑백장당단가","monorate","bwrate","blackrate"],
+    colorRate:["컬러단가","컬러초과단가","컬러장당단가","colorrate"],
+    model:["모델","모델명","장비명","기종","제품명","model","modelname","device","devicename"],
+    serial:["일련번호","제조번호","시리얼","시리얼번호","장비번호","sn","serial","serialnumber","s/n"],
+    location:["설치위치","설치장소","장비위치","위치","location","installlocation"],
+    counter:["카운터","현재카운터","최종카운터","검침값","총매수","counter","currentcounter","meter","metervalue"],
+    installed:["설치일","설치일자","장비설치일","installed","installdate"],
+    online:["연결상태","온라인","상태","통신상태","online","connectionstatus"],
+    itemName:["품목명","품명","상품명","자재명","부품명","item","itemname","product","productname","partname"],
+    category:["분류","품목분류","카테고리","구분","종류","category","type"],
+    unit:["단위","수량단위","unit"],
+    qty:["수량","현재고","재고","재고수량","보유수량","잔량","qty","quantity","stock","stockqty"],
+    safety:["안전재고","최소재고","적정재고","발주점","safetystock","minstock","reorderpoint"],
+    cost:["단가","매입단가","원가","평균단가","재고단가","cost","unitcost","purchaseprice"],
+    warehouseLocation:["창고위치","보관위치","재고위치","랙위치","warehouselocation","stocklocation","bin"],
+    receivable:["미수금","미수잔액","외상매출금","받을금액","잔액","receivable","accountsreceivable","ar","balance"],
+    date:["일자","거래일","거래일자","전표일자","작성일","날짜","date","transactiondate","journaldate"],
+    voucher:["전표번호","전표","분개번호","거래번호","번호","voucher","voucherno","journalno","entryno"],
+    memo:["적요","내용","거래내용","메모","비고","설명","memo","description","remark","note"],
+    party:["거래처","거래처명","상대처","업체명","고객명","party","vendor","customer"],
+    accountCode:["계정코드","계정과목코드","코드","accountcode","accountno"],
+    accountName:["계정과목","계정명","과목명","account","accountname"],
+    debit:["차변","차변금액","차변액","debit","debitamount","dr"],
+    credit:["대변","대변금액","대변액","credit","creditamount","cr"]
+  };
+
+  const norm = v => String(v || "").replace(/^\uFEFF/, "").trim().toLowerCase().replace(/[\s_\-().·]/g, "");
+  function findColumn(headers, field) {
+    const aliases = (FIELD_ALIASES[field] || []).map(norm);
+    let i = headers.findIndex(h => aliases.includes(norm(h)));
+    if (i >= 0) return i;
+    return headers.findIndex(h => { const n = norm(h); return n.length >= 2 && aliases.some(a => n.includes(a) || a.includes(n)); });
+  }
+  function textValue(row, headers, field) { const i = findColumn(headers, field); return i >= 0 ? String(row[i] ?? "").trim() : ""; }
+  function numberValue(v) {
+    if (typeof v === "number") return v;
+    let s = String(v ?? "").trim();
+    const neg = /^\(.*\)$/.test(s) || s.startsWith("-");
+    s = s.replace(/[^\d.]/g, "");
+    const n = Number(s || 0);
+    return neg ? -n : n;
+  }
+  function dateValue(v, fallback) {
+    const s = String(v || "").trim();
+    if (!s) return fallback || TODAY;
+    let m = s.match(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})/);
+    if (m) return `${m[1]}-${String(m[2]).padStart(2,"0")}-${String(m[3]).padStart(2,"0")}`;
+    m = s.match(/^(\d{2})[./-](\d{1,2})[./-](\d{1,2})/);
+    if (m) return `20${m[1]}-${String(m[2]).padStart(2,"0")}-${String(m[3]).padStart(2,"0")}`;
+    if (/^\d{8}$/.test(s)) return `${s.slice(0,4)}-${s.slice(4,6)}-${s.slice(6,8)}`;
+    return fallback || TODAY;
+  }
+  function parseCSV(text) {
+    const rows = []; let row = [], field = "", quoted = false;
+    text = String(text || "").replace(/^\uFEFF/, "");
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (quoted) {
+        if (c === '"' && text[i+1] === '"') { field += '"'; i++; }
+        else if (c === '"') quoted = false;
+        else field += c;
+      } else if (c === '"') quoted = true;
+      else if (c === ",") { row.push(field.trim()); field = ""; }
+      else if (c === "\n") { row.push(field.trim()); if (row.some(v => v !== "")) rows.push(row); row = []; field = ""; }
+      else if (c !== "\r") field += c;
+    }
+    row.push(field.trim()); if (row.some(v => v !== "")) rows.push(row);
+    if (!rows.length) throw new Error("CSV 파일에 데이터가 없습니다");
+    const width = Math.max(...rows.map(r => r.length));
+    rows.forEach(r => { while (r.length < width) r.push(""); });
+    return { headers: rows[0].map((h, i) => h || `열${i+1}`), rows: rows.slice(1).filter(r => r.some(v => String(v).trim())) };
+  }
+  async function readTextFile(file) {
+    const buf = await file.arrayBuffer();
+    let text = new TextDecoder("utf-8").decode(buf);
+    if ((text.match(/\uFFFD/g) || []).length > 2) { try { text = new TextDecoder("euc-kr").decode(buf); } catch (e) { console.warn(e); } }
+    return text;
+  }
+  function detectType(h) {
+    const s = { customers:0, devices:0, inventory:0, receivables:0, journal:0 };
+    const has = f => findColumn(h, f) >= 0;
+    if (has("customerName")) s.customers += 3; if (has("contractStart")) s.customers += 2; if (has("baseFee")) s.customers += 2; if (has("phone")) s.customers += 1;
+    if (has("serial")) s.devices += 5; if (has("model")) s.devices += 3; if (has("counter")) s.devices += 2; if (has("location")) s.devices += 1;
+    if (has("itemName")) s.inventory += 3; if (has("qty")) s.inventory += 3; if (has("safety")) s.inventory += 2; if (has("cost")) s.inventory += 2;
+    if (has("receivable")) s.receivables += 5; if (has("customerName")) s.receivables += 2;
+    if (has("debit")) s.journal += 4; if (has("credit")) s.journal += 4; if (has("accountCode")) s.journal += 3; if (has("accountName")) s.journal += 2; if (has("date")) s.journal += 1;
+    return Object.entries(s).sort((a,b) => b[1]-a[1])[0][0];
+  }
+  const findCustomer = name => state.admin.customers.find(c => norm(c.name) === norm(name));
+  function findAccountCode(code, name) {
+    const c = String(code || "").trim();
+    if (c) { const a = state.admin.accounts.find(x => x[0] === c); if (a) return a[0]; }
+    const a = state.admin.accounts.find(x => norm(x[1]) === norm(name));
+    return a ? a[0] : "";
+  }
+
+  function analyseCustomers(h, rows) {
+    return rows.map((r, i) => {
+      const name = textValue(r, h, "customerName"); const errors = name ? [] : ["거래처명 없음"];
+      return { row:i+2, valid:!errors.length, errors, key:name, summary:`${name || "(거래처명 없음)"} · 기본료 ${money(numberValue(textValue(r,h,"baseFee")))}`,
+        data:{ name, contact:textValue(r,h,"contact"), phone:textValue(r,h,"phone"), address:textValue(r,h,"address"),
+          contractStart:dateValue(textValue(r,h,"contractStart"),"2026-01-01"), contractEnd:dateValue(textValue(r,h,"contractEnd"),"2028-12-31"),
+          baseFee:numberValue(textValue(r,h,"baseFee")), monoIncluded:numberValue(textValue(r,h,"monoIncluded")), colorIncluded:numberValue(textValue(r,h,"colorIncluded")),
+          monoRate:numberValue(textValue(r,h,"monoRate")), colorRate:numberValue(textValue(r,h,"colorRate")) } };
+    });
+  }
+  function analyseDevices(h, rows) {
+    return rows.map((r, i) => {
+      const customerName = textValue(r,h,"customerName"), model = textValue(r,h,"model"), serial = textValue(r,h,"serial"); const errors = [];
+      if (!customerName) errors.push("거래처명 없음"); if (!model) errors.push("모델명 없음"); if (!serial) errors.push("일련번호 없음");
+      return { row:i+2, valid:!errors.length, errors, key:serial, summary:`${model || "(모델 없음)"} · ${serial || "(일련번호 없음)"} · ${customerName || "(거래처 없음)"}`,
+        data:{ customerName, model, serial, location:textValue(r,h,"location") || "미지정", counter:numberValue(textValue(r,h,"counter")),
+          installed:dateValue(textValue(r,h,"installed"), TODAY), online:!/오프라인|미연결|중지|false|no/i.test(textValue(r,h,"online")) } };
+    });
+  }
+  function analyseInventory(h, rows) {
+    return rows.map((r, i) => {
+      const name = textValue(r,h,"itemName"); const errors = name ? [] : ["품목명 없음"];
+      return { row:i+2, valid:!errors.length, errors, key:name, summary:`${name || "(품목명 없음)"} · ${num(numberValue(textValue(r,h,"qty")))}${textValue(r,h,"unit") || "개"}`,
+        data:{ name, category:textValue(r,h,"category") || "기타", unit:textValue(r,h,"unit") || "개", qty:numberValue(textValue(r,h,"qty")),
+          safety:numberValue(textValue(r,h,"safety")), cost:numberValue(textValue(r,h,"cost")), location:textValue(r,h,"warehouseLocation") || "미지정" } };
+    });
+  }
+  function analyseReceivables(h, rows) {
+    return rows.map((r, i) => {
+      const name = textValue(r,h,"customerName"), amount = numberValue(textValue(r,h,"receivable")); const errors = [];
+      if (!name) errors.push("거래처명 없음"); if (amount < 0) errors.push("음수 미수금");
+      return { row:i+2, valid:!errors.length, errors, key:name, summary:`${name || "(거래처명 없음)"} · 미수금 ${money(amount)}`, data:{ name, amount } };
+    });
+  }
+  function analyseJournal(h, rows) {
+    const entries = new Map();
+    rows.forEach((r, i) => {
+      const date = dateValue(textValue(r,h,"date"), TODAY), voucher = textValue(r,h,"voucher"), memo = textValue(r,h,"memo") || "가져온 회계 분개", party = textValue(r,h,"party");
+      const code = findAccountCode(textValue(r,h,"accountCode"), textValue(r,h,"accountName"));
+      const debit = numberValue(textValue(r,h,"debit")), credit = numberValue(textValue(r,h,"credit"));
+      const key = voucher || `${date}|${memo}|${party}`;
+      if (!entries.has(key)) entries.set(key, { row:i+2, key, date, voucher, memo, party, lines:[], errors:[] });
+      const e = entries.get(key);
+      if (!code) e.errors.push(`${i+2}행 계정과목 인식 실패`);
+      else if (!debit && !credit) e.errors.push(`${i+2}행 차변·대변 금액 없음`);
+      else if (debit && credit) e.errors.push(`${i+2}행 차변과 대변 동시 입력`);
+      else e.lines.push([code, debit, credit]);
+    });
+    return [...entries.values()].map(e => {
+      const dr = e.lines.reduce((s,l) => s + l[1], 0), cr = e.lines.reduce((s,l) => s + l[2], 0);
+      if (dr !== cr) e.errors.push(`차대 불일치 ${num(dr)} / ${num(cr)}`);
+      if (e.lines.length < 2) e.errors.push("분개선 2개 미만");
+      return { row:e.row, valid:!e.errors.length, errors:e.errors, key:e.key, summary:`${e.date} · ${e.memo} · ${money(dr)}`, data:e };
+    });
+  }
+  function analyseImport(type, h, rows) {
+    const fn = { customers:analyseCustomers, devices:analyseDevices, inventory:analyseInventory, receivables:analyseReceivables, journal:analyseJournal }[type];
+    if (!fn) throw new Error("지원하지 않는 데이터 유형입니다");
+    return fn(h, rows);
+  }
+
+  function openDataManager() {
+    sheet(`<h2>데이터 가져오기·백업</h2>
+      <p class="sub">엑셀 파일은 CSV UTF-8 형식으로 저장한 뒤 선택하세요. 열 이름은 자동으로 인식합니다.</p>
+      <section class="card" style="box-shadow:none;margin-top:15px"><div class="title">CSV 가져오기</div>
+        <label>자료 종류</label><select id="importType"><option value="auto">자동 판별</option><option value="customers">거래처·계약</option><option value="devices">장비·일련번호·카운터</option><option value="inventory">재고 품목·수량</option><option value="receivables">미수금 잔액</option><option value="journal">회계 분개 전체</option></select>
+        <label>반영 방식</label><select id="importMode"><option value="merge">기존 자료에 추가·갱신</option><option value="replace">해당 종류 전체 교체</option></select>
+        <label>CSV 파일</label><input id="csvImportFile" type="file" accept=".csv,text/csv,text/plain">
+        <button class="btn primary" style="margin-top:12px" onclick="previewCSVImport()">파일 검사·미리보기</button></section>
+      <section class="card" style="box-shadow:none"><div class="title">전체 데이터 백업</div>
+        <p class="sub">거래처, 장비, 재고, 회계, 기사 보고서와 고객 자료를 JSON 파일 하나로 저장합니다.</p>
+        <button class="btn secondary" style="margin-top:10px" onclick="exportCountBackup()">JSON 백업 파일 저장</button>
+        <label>백업 파일 복원</label><input id="jsonRestoreFile" type="file" accept=".json,application/json">
+        <button class="btn outline" style="margin-top:10px" onclick="restoreCountBackup()">JSON 백업 복원</button></section>
+      <div class="notice">가져오기 직전 현재 데이터가 자동 백업됩니다. 같은 거래처명, 일련번호 또는 품목명은 새로 추가하지 않고 기존 자료를 갱신합니다.</div>
+      <button class="btn outline" onclick="closeSheet()">닫기</button>`);
+  }
+  async function previewCSVImport() {
+    const file = document.getElementById("csvImportFile")?.files?.[0];
+    if (!file) return toast("CSV 파일을 선택하세요");
+    try {
+      const parsed = parseCSV(await readTextFile(file));
+      const sel = document.getElementById("importType").value;
+      const type = sel === "auto" ? detectType(parsed.headers) : sel;
+      importSession = { fileName:file.name, type, mode:document.getElementById("importMode").value, headers:parsed.headers, sourceRows:parsed.rows.length, items:analyseImport(type, parsed.headers, parsed.rows) };
+      showImportPreview();
+    } catch (e) { console.error(e); toast(e.message || "CSV 파일을 읽지 못했습니다"); }
+  }
+  function showImportPreview() {
+    if (!importSession) return;
+    const valid = importSession.items.filter(x => x.valid), invalid = importSession.items.filter(x => !x.valid), preview = importSession.items.slice(0, 30);
+    sheet(`<h2>가져오기 미리보기</h2>
+      <div class="notice ${invalid.length ? "" : "ok"}">파일: ${esc(importSession.fileName)}<br>판별 결과: ${esc(IMPORT_TYPES[importSession.type])}<br>원본 ${importSession.sourceRows}행 · 정상 ${valid.length}건 · 오류 ${invalid.length}건</div>
+      <section class="card" style="box-shadow:none"><div class="title">인식한 열</div><div class="sub" style="word-break:break-all">${importSession.headers.map(esc).join(" · ")}</div></section>
+      <div class="card tbl" style="box-shadow:none;max-height:45vh;overflow:auto"><table><tr><th>행</th><th>상태</th><th>내용</th></tr>
+        ${preview.map(x => `<tr><td>${x.row}</td><td><span class="badge ${x.valid ? "green" : "red"}">${x.valid ? "정상" : "오류"}</span></td><td>${esc(x.summary)}${x.errors.length ? `<br><small style="color:var(--bad)">${x.errors.map(esc).join(", ")}</small>` : ""}</td></tr>`).join("")}
+      </table></div>
+      ${importSession.items.length > 30 ? `<div class="sub" style="margin-bottom:12px">처음 30건만 표시했습니다.</div>` : ""}
+      <button class="btn primary" ${valid.length ? "" : "disabled"} onclick="applyCSVImport()">정상 ${valid.length}건 반영</button>
+      <button class="btn outline" style="margin-top:8px" onclick="openDataManager()">다른 파일 선택</button>`);
+  }
+  function makeAutomaticBackup() {
+    try { localStorage.setItem("count-demo-v2-auto-backup", JSON.stringify({ format:"count-demo-backup", version:IMPORT_VERSION, savedAt:new Date().toISOString(), state })); }
+    catch (e) { console.warn("자동 백업 실패", e); }
+  }
+  function clearForType(type) {
+    if (type === "customers") state.admin.customers = [];
+    if (type === "devices") state.admin.devices = [];
+    if (type === "inventory") { state.admin.inventory = []; state.admin.stockMoves = []; }
+    if (type === "receivables") state.admin.journal = state.admin.journal.filter(j => j.importType !== "receivables");
+    if (type === "journal") { state.admin.journal = []; state.admin.closedMonths = []; }
+  }
+  function ensureCustomer(name) {
+    let c = findCustomer(name);
+    if (!c) { c = { id:nextId("C"), name, contact:"", phone:"", address:"", contractStart:TODAY, contractEnd:"2029-12-31", baseFee:0, monoIncluded:0, colorIncluded:0, monoRate:0, colorRate:0 }; state.admin.customers.push(c); }
+    return c;
+  }
+  function applyCustomers(items) {
+    items.forEach(({ data }) => { let c = findCustomer(data.name); if (!c) { c = { id:nextId("C") }; state.admin.customers.push(c); } Object.assign(c, data); });
+  }
+  function applyDevices(items) {
+    items.forEach(({ data }) => {
+      const c = ensureCustomer(data.customerName);
+      let d = state.admin.devices.find(x => norm(x.serial) === norm(data.serial));
+      if (!d) { d = { id:nextId("DV") }; state.admin.devices.push(d); }
+      Object.assign(d, { customerId:c.id, model:data.model, serial:data.serial, location:data.location, counter:data.counter, installed:data.installed, online:data.online, lastSeen:"가져온 자료" });
+    });
+  }
+  function applyInventory(items) {
+    items.forEach(({ data }) => { let p = state.admin.inventory.find(x => norm(x.name) === norm(data.name)); if (!p) { p = { id:nextId("P") }; state.admin.inventory.push(p); } Object.assign(p, data); });
+  }
+  function applyReceivables(items) {
+    if (importSession.mode === "merge") state.admin.journal = state.admin.journal.filter(j => j.importType !== "receivables");
+    items.forEach(({ data }) => {
+      ensureCustomer(data.name); if (!data.amount) return;
+      state.admin.journal.push({ id:nextId("J"), date:TODAY, memo:`가져온 기초 미수금 · ${data.name}`, party:data.name, importType:"receivables", source:`IMPORT-AR-${norm(data.name)}`, lines:[["1020", data.amount, 0], ["3020", 0, data.amount]] });
+    });
+  }
+  function applyJournal(items) {
+    items.forEach(({ data }) => {
+      const source = data.voucher ? `IMPORT-${data.voucher}` : `IMPORT-${data.key}`;
+      if (importSession.mode === "merge" && state.admin.journal.some(j => j.source === source)) return;
+      state.admin.journal.push({ id:nextId("J"), date:data.date, memo:data.memo, party:data.party, source, importType:"journal", lines:data.lines });
+    });
+    state.admin.journal.sort((a,b) => String(a.date).localeCompare(String(b.date)));
+  }
+  function applyCSVImport() {
+    if (!importSession) return toast("가져올 파일이 없습니다");
+    const valid = importSession.items.filter(x => x.valid);
+    if (!valid.length) return toast("반영할 정상 자료가 없습니다");
+    const modeText = importSession.mode === "replace" ? "해당 종류의 기존 자료를 지우고 교체" : "기존 자료에 추가·갱신";
+    if (!confirm(`${IMPORT_TYPES[importSession.type]} 정상 ${valid.length}건을 ${modeText}할까요?`)) return;
+    try {
+      makeAutomaticBackup();
+      if (importSession.mode === "replace") clearForType(importSession.type);
+      ({ customers:applyCustomers, devices:applyDevices, inventory:applyInventory, receivables:applyReceivables, journal:applyJournal })[importSession.type](valid);
+      const invalidCount = importSession.items.length - valid.length;
+      saveState(); importSession = null; closeSheet(); render();
+      toast(`${valid.length}건 반영 완료` + (invalidCount ? ` · 오류 ${invalidCount}건 제외` : ""));
+    } catch (e) { console.error(e); toast(e.message || "가져오기 중 오류가 발생했습니다"); }
+  }
+  function downloadFile(name, content, type) {
+    const url = URL.createObjectURL(new Blob([content], { type }));
+    const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function exportCountBackup() {
+    const date = new Date().toISOString().slice(0,10);
+    downloadFile(`Count-backup-${date}.json`, JSON.stringify({ format:"count-demo-backup", version:IMPORT_VERSION, exportedAt:new Date().toISOString(), state }, null, 2), "application/json;charset=utf-8");
+    toast("전체 백업 파일을 저장했습니다");
+  }
+  async function restoreCountBackup() {
+    const file = document.getElementById("jsonRestoreFile")?.files?.[0];
+    if (!file) return toast("JSON 백업 파일을 선택하세요");
+    if (!confirm("현재 데이터를 백업 파일 내용으로 교체할까요?")) return;
+    try {
+      const backup = JSON.parse(await readTextFile(file));
+      const restored = backup?.state || backup;
+      if (!restored || !restored.admin || !restored.technician || !restored.customer) throw new Error("Count 백업 파일 형식이 아닙니다");
+      makeAutomaticBackup();
+      const role = state.role;
+      state = restored; state.role = role || state.role || "admin"; state.route = "settings"; state.selectedId = null; state.sub = null;
+      saveState(); closeSheet(); render(); toast("백업 데이터를 복원했습니다");
+    } catch (e) { console.error(e); toast(e.message || "백업 파일을 복원하지 못했습니다"); }
+  }
+
+  /* 길찾기: T맵 · 카카오맵 선택 */
+  function openNavi(jobId) {
+    const j = state.technician.jobs.find(x => x.id === jobId); if (!j) return;
+    const q = encodeURIComponent(j.address);
+    sheet(`<h2>길찾기</h2><p class="sub">${esc(j.customer)}<br>${esc(j.address)}</p>
+      <button class="btn primary" style="margin-top:14px" onclick="launchNavi('tmap://search?name=${q}','https://m.map.naver.com/search2/search.naver?query=${q}')">T맵으로 열기</button>
+      <button class="btn secondary" style="margin-top:8px" onclick="launchNavi('kakaomap://search?q=${q}','https://m.map.kakao.com/actions/searchView?q=${q}')">카카오맵으로 열기</button>
+      <button class="btn outline" style="margin-top:8px" onclick="launchNavi('geo:0,0?q=${q}','https://www.google.com/maps/search/?api=1&query=${q}')">기본 지도 앱</button>
+      <button class="btn outline" style="margin-top:8px" onclick="closeSheet()">취소</button>`);
+  }
+  function launchNavi(appUrl, webUrl) {
+    closeSheet();
+    const started = Date.now();
+    const fallback = setTimeout(() => { if (Date.now() - started < 2500 && !document.hidden) window.open(webUrl, "_blank"); }, 1500);
+    document.addEventListener("visibilitychange", () => { if (document.hidden) clearTimeout(fallback); }, { once:true });
+    try { window.location.href = appUrl; } catch (e) { clearTimeout(fallback); window.open(webUrl, "_blank"); }
+    toast("앱이 열리지 않으면 웹 지도로 연결됩니다");
+  }
+  const originalTechJob = techJob;
+  techJob = function () {
+    const html = originalTechJob();
+    const id = state.selectedId;
+    return html.replace(/<a class="btn outline" href="geo:[^"]*">길찾기<\/a>/, `<button class="btn outline" onclick="openNavi('${id}')">길찾기 (T맵·카카오)</button>`);
+  };
+
+  /* 설정 화면 교체 */
+  settingsScreen = function () {
+    const name = state.role === "admin" ? state.admin.manager : state.role === "tech" ? state.technician.name : state.customer.name;
+    const org = state.role === "admin" ? state.admin.company : state.role === "tech" ? state.technician.organisation : "고객 계정 데모";
+    return `${topBar("설정")}<main class="screen">
+      <section class="card"><div class="title">${esc(name)}</div><div class="sub">${esc(org)}</div>
+        <div class="kv"><span>앱 버전</span><b>${IMPORT_VERSION}</b></div><div class="kv"><span>저장 방식</span><b>이 기기의 로컬 저장소</b></div><div class="kv"><span>서버 연결</span><b>사용하지 않음</b></div></section>
+      ${state.role === "admin" ? `<section class="card tap" onclick="openDataManager()"><div class="row"><div class="grow"><div class="title">데이터 가져오기·백업</div><div class="sub">CSV 거래처·장비·재고·미수금·분개 가져오기<br>전체 데이터 JSON 백업·복원</div></div><span style="font-size:24px;color:var(--brand)">›</span></div></section>` : ""}
+      <div class="grid2"><button class="btn outline" onclick="setRole('admin')">관리자</button><button class="btn outline" onclick="setRole('tech')">기사</button></div>
+      <button class="btn outline" style="margin-top:9px" onclick="setRole('customer')">고객</button>
+      <button class="btn danger" style="margin-top:10px" onclick="resetDemo()">샘플 데이터 초기화</button>
+      <div class="notice" style="margin-top:14px">CSV 가져오기는 파일 안의 열 이름을 자동 인식합니다. 실제 운영 전에는 가져오기 결과와 회계 시산표의 차대 일치를 확인해야 합니다.</div>
+    </main>`;
+  };
+
+  window.openDataManager = openDataManager;
+  window.previewCSVImport = previewCSVImport;
+  window.applyCSVImport = applyCSVImport;
+  window.exportCountBackup = exportCountBackup;
+  window.restoreCountBackup = restoreCountBackup;
+  window.openNavi = openNavi;
+  window.launchNavi = launchNavi;
+  render();
+  console.log("Count 추가 모듈", IMPORT_VERSION);
+})();
+           </script>
 </body>
 </html>
