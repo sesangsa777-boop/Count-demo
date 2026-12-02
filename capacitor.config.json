@@ -1,6 +1,6 @@
 {
-  "appId": "ai.infinall.countdemo",
-  "appName": "Count 통합 데모",
+  "appId": "kr.prooffice.mobile",
+  "appName": "프로오피스",
   "webDir": "www",
   "server": {
     "androidScheme": "https"
