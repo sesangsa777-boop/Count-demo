@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Count demo APK
+    name: Build ProOffice APK
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
@@ -69,8 +69,19 @@ jobs:
         run: |
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           test -f "$APK"
-          cp "$APK" Count-integrated-demo-debug.apk
-          sha256sum Count-integrated-demo-debug.apk > Count-integrated-demo-debug.apk.sha256
+          cp "$APK" ProOffice-debug.apk
+          sha256sum ProOffice-debug.apk > ProOffice-debug.apk.sha256
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: ProOffice-APK
+          path: |
+            ProOffice-debug.apk
+            ProOffice-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
