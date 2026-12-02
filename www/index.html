@@ -2385,5 +2385,1542 @@
   console.log("Count 보고서 모듈", REPORT_VERSION);
 })();
   </script>
+  <script>
+/* 프로오피스 v2.4.0
+   업무일지 검침사진 · 일일 자동백업 · 백업관리 */
+(function () {
+  "use strict";
+
+  const PRO_VERSION = "2.4.0";
+  const BACKUP_PREFIX = "prooffice-backup-";
+  const BACKUP_INDEX_KEY = "prooffice-backup-index";
+  const LAST_BACKUP_KEY = "prooffice-last-auto-backup";
+  const BACKUP_KEEP_DAYS = 30;
+
+  let workLogPhotos = [];
+  let photoPreviewIndex = 0;
+
+  function localDateText(date) {
+    const d = date || new Date();
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }
+
+  function localDateTimeText(date) {
+    const d = date || new Date();
+    return d.toLocaleString("ko-KR");
+  }
+
+  function ensureProOfficeData() {
+    state.admin.workLogs = Array.isArray(state.admin.workLogs)
+      ? state.admin.workLogs
+      : [];
+
+    state.admin.meterReadings = Array.isArray(state.admin.meterReadings)
+      ? state.admin.meterReadings
+      : [];
+
+    state.admin.cmsCustomers = Array.isArray(state.admin.cmsCustomers)
+      ? state.admin.cmsCustomers
+      : [];
+
+    state.admin.cmsWithdrawals = Array.isArray(state.admin.cmsWithdrawals)
+      ? state.admin.cmsWithdrawals
+      : [];
+
+    state.admin.backupSettings = state.admin.backupSettings || {
+      enabled: true,
+      keepDays: BACKUP_KEEP_DAYS
+    };
+
+    state.admin.customers.forEach(customer => {
+      if (!state.admin.cmsCustomers.some(item =>
+        item.customerId === customer.id
+      )) {
+        state.admin.cmsCustomers.push({
+          id: nextId("CMS"),
+          customerId: customer.id,
+          enabled: false,
+          bank: "",
+          accountLast4: "",
+          holder: "",
+          withdrawDay: 10,
+          limit: 0,
+          consentStatus: "미등록",
+          consentDate: "",
+          customerNumber: "",
+          providerNumber: "",
+          lastResult: "연동 전"
+        });
+      }
+    });
+
+    saveState();
+  }
+
+  function getBackupIndex() {
+    try {
+      const value = JSON.parse(
+        localStorage.getItem(BACKUP_INDEX_KEY) || "[]"
+      );
+      return Array.isArray(value) ? value : [];
+    } catch (error) {
+      return [];
+    }
+  }
+
+  function saveBackupIndex(index) {
+    localStorage.setItem(
+      BACKUP_INDEX_KEY,
+      JSON.stringify(index)
+    );
+  }
+
+  function backupKey(date) {
+    return BACKUP_PREFIX + date;
+  }
+
+  function makeBackupPayload(reason) {
+    return {
+      format: "prooffice-backup",
+      version: PRO_VERSION,
+      createdAt: new Date().toISOString(),
+      localCreatedAt: localDateTimeText(),
+      reason: reason || "자동백업",
+      appName: "프로오피스",
+      state: state
+    };
+  }
+
+  function removeExpiredBackups() {
+    const index = getBackupIndex();
+    const cutoff = new Date();
+
+    cutoff.setHours(0, 0, 0, 0);
+    cutoff.setDate(cutoff.getDate() - BACKUP_KEEP_DAYS + 1);
+
+    const kept = [];
+
+    index.forEach(item => {
+      const itemDate = new Date(`${item.date}T00:00:00`);
+
+      if (itemDate < cutoff) {
+        localStorage.removeItem(item.key);
+      } else if (localStorage.getItem(item.key)) {
+        kept.push(item);
+      }
+    });
+
+    kept.sort((a, b) =>
+      String(b.createdAt).localeCompare(String(a.createdAt))
+    );
+
+    saveBackupIndex(kept);
+    return kept;
+  }
+
+  function createInternalBackup(reason, force) {
+    const date = localDateText();
+    const key = backupKey(date);
+    const existing = localStorage.getItem(key);
+
+    if (existing && !force) {
+      return {
+        created: false,
+        date,
+        key
+      };
+    }
+
+    const payload = makeBackupPayload(reason);
+
+    try {
+      localStorage.setItem(key, JSON.stringify(payload));
+
+      let index = getBackupIndex().filter(item => item.key !== key);
+
+      index.unshift({
+        key,
+        date,
+        createdAt: payload.createdAt,
+        localCreatedAt: payload.localCreatedAt,
+        reason: payload.reason
+      });
+
+      saveBackupIndex(index);
+      localStorage.setItem(
+        LAST_BACKUP_KEY,
+        payload.localCreatedAt
+      );
+
+      removeExpiredBackups();
+
+      return {
+        created: true,
+        date,
+        key
+      };
+    } catch (error) {
+      console.error("내부 자동백업 실패", error);
+
+      removeOldestBackup();
+
+      try {
+        localStorage.setItem(key, JSON.stringify(payload));
+
+        let index = getBackupIndex().filter(item => item.key !== key);
+
+        index.unshift({
+          key,
+          date,
+          createdAt: payload.createdAt,
+          localCreatedAt: payload.localCreatedAt,
+          reason: payload.reason
+        });
+
+        saveBackupIndex(index);
+        localStorage.setItem(
+          LAST_BACKUP_KEY,
+          payload.localCreatedAt
+        );
+
+        return {
+          created: true,
+          date,
+          key
+        };
+      } catch (retryError) {
+        console.error("백업 재시도 실패", retryError);
+
+        return {
+          created: false,
+          failed: true,
+          error: retryError
+        };
+      }
+    }
+  }
+
+  function removeOldestBackup() {
+    const index = getBackupIndex();
+
+    if (!index.length) return;
+
+    index.sort((a, b) =>
+      String(a.createdAt).localeCompare(String(b.createdAt))
+    );
+
+    const oldest = index.shift();
+
+    if (oldest) {
+      localStorage.removeItem(oldest.key);
+    }
+
+    saveBackupIndex(index);
+  }
+
+  function runDailyAutomaticBackup() {
+    ensureProOfficeData();
+
+    if (state.admin.backupSettings.enabled === false) {
+      return;
+    }
+
+    const today = localDateText();
+    const lastBackup = localStorage.getItem(LAST_BACKUP_KEY) || "";
+    const alreadyCreated = localStorage.getItem(backupKey(today));
+
+    if (!alreadyCreated && !lastBackup.startsWith(today)) {
+      const result = createInternalBackup(
+        "앱 실행 시 일일 자동백업",
+        false
+      );
+
+      if (result.created) {
+        setTimeout(() => {
+          toast("오늘의 자동백업을 저장했습니다");
+        }, 600);
+      }
+    }
+
+    removeExpiredBackups();
+  }
+
+  function backupSizeText(key) {
+    const value = localStorage.getItem(key) || "";
+    const bytes = new Blob([value]).size;
+
+    if (bytes >= 1024 * 1024) {
+      return `${(bytes / 1024 / 1024).toFixed(1)}MB`;
+    }
+
+    return `${Math.max(1, Math.round(bytes / 1024))}KB`;
+  }
+
+  function openBackupManager() {
+    const index = removeExpiredBackups();
+    const last = localStorage.getItem(LAST_BACKUP_KEY) || "아직 없음";
+    const enabled = state.admin.backupSettings.enabled !== false;
+
+    sheet(`
+      <h2>자동백업 관리</h2>
+
+      <section class="card" style="box-shadow:none">
+        <div class="title">자동백업 상태</div>
+
+        <div class="kv">
+          <span>사용 여부</span>
+          <b>${enabled ? "사용 중" : "사용 안 함"}</b>
+        </div>
+
+        <div class="kv">
+          <span>마지막 백업</span>
+          <b>${esc(last)}</b>
+        </div>
+
+        <div class="kv">
+          <span>보관 기간</span>
+          <b>최근 ${BACKUP_KEEP_DAYS}일</b>
+        </div>
+
+        <div class="kv">
+          <span>저장 위치</span>
+          <b>이 휴대전화의 앱 내부</b>
+        </div>
+
+        <button
+          class="btn ${enabled ? "danger" : "primary"}"
+          style="margin-top:12px"
+          onclick="toggleAutomaticBackup()">
+          ${enabled ? "자동백업 끄기" : "자동백업 켜기"}
+        </button>
+
+        <button
+          class="btn secondary"
+          style="margin-top:8px"
+          onclick="createBackupNow()">
+          지금 백업
+        </button>
+
+        <button
+          class="btn outline"
+          style="margin-top:8px"
+          onclick="downloadLatestBackup()">
+          최신 백업 JSON 저장
+        </button>
+      </section>
+
+      <div class="section-title">
+        <h2>날짜별 백업</h2>
+        <span>${index.length}건</span>
+      </div>
+
+      ${
+        index.length
+          ? index.map(item => `
+            <article class="card" style="box-shadow:none">
+              <div class="row">
+                <div class="grow">
+                  <div class="title">${esc(item.date)}</div>
+                  <div class="sub">
+                    ${esc(item.localCreatedAt || item.createdAt)}<br>
+                    ${esc(item.reason || "자동백업")} ·
+                    ${backupSizeText(item.key)}
+                  </div>
+                </div>
+                <span class="badge green">보관 중</span>
+              </div>
+
+              <div class="actions">
+                <button
+                  class="btn secondary"
+                  onclick="restoreInternalBackup('${item.key}')">
+                  복원
+                </button>
+
+                <button
+                  class="btn outline"
+                  onclick="downloadInternalBackup('${item.key}')">
+                  파일 저장
+                </button>
+              </div>
+
+              <button
+                class="btn danger"
+                style="margin-top:8px"
+                onclick="deleteInternalBackup('${item.key}')">
+                이 백업 삭제
+              </button>
+            </article>
+          `).join("")
+          : `<div class="empty">저장된 자동백업이 없습니다.</div>`
+      }
+
+      <div class="notice">
+        앱을 삭제하거나 휴대전화에서 앱 데이터를 초기화하면 내부 백업도
+        삭제됩니다. 중요한 자료는 정기적으로 JSON 파일로 내려받으세요.
+      </div>
+
+      <button class="btn outline" onclick="closeSheet()">
+        닫기
+      </button>
+    `);
+  }
+
+  function toggleAutomaticBackup() {
+    state.admin.backupSettings.enabled =
+      state.admin.backupSettings.enabled === false;
+
+    saveState();
+    openBackupManager();
+
+    toast(
+      state.admin.backupSettings.enabled
+        ? "자동백업을 켰습니다"
+        : "자동백업을 껐습니다"
+    );
+  }
+
+  function createBackupNow() {
+    const result = createInternalBackup(
+      "사용자가 직접 만든 백업",
+      true
+    );
+
+    if (result.created) {
+      openBackupManager();
+      toast("현재 자료를 백업했습니다");
+    } else {
+      toast("저장공간 부족으로 백업하지 못했습니다");
+    }
+  }
+
+  function downloadBlobFile(name, content, type) {
+    const blob = new Blob([content], {
+      type: type || "application/json;charset=utf-8"
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = name;
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => {
+      URL.revokeObjectURL(url);
+    }, 1000);
+  }
+
+  function downloadInternalBackup(key) {
+    const value = localStorage.getItem(key);
+
+    if (!value) {
+      return toast("백업 파일을 찾을 수 없습니다");
+    }
+
+    const date = key.replace(BACKUP_PREFIX, "");
+
+    downloadBlobFile(
+      `ProOffice-backup-${date}.json`,
+      value
+    );
+
+    toast("백업 파일을 저장했습니다");
+  }
+
+  function downloadLatestBackup() {
+    const index = getBackupIndex();
+
+    if (!index.length) {
+      const result = createInternalBackup(
+        "파일 저장 전 백업",
+        true
+      );
+
+      if (!result.created) {
+        return toast("백업을 만들지 못했습니다");
+      }
+    }
+
+    const latest = getBackupIndex()[0];
+
+    if (!latest) {
+      return toast("저장할 백업이 없습니다");
+    }
+
+    downloadInternalBackup(latest.key);
+  }
+
+  function restoreInternalBackup(key) {
+    const value = localStorage.getItem(key);
+
+    if (!value) {
+      return toast("백업 자료가 없습니다");
+    }
+
+    if (!confirm(
+      "현재 자료를 선택한 백업으로 교체할까요?\n현재 자료는 먼저 안전 백업됩니다."
+    )) {
+      return;
+    }
+
+    try {
+      createInternalBackup(
+        "백업 복원 직전 안전 백업",
+        true
+      );
+
+      const backup = JSON.parse(value);
+      const restored = backup.state || backup;
+
+      if (
+        !restored ||
+        !restored.admin ||
+        !restored.technician ||
+        !restored.customer
+      ) {
+        throw new Error("프로오피스 백업 형식이 아닙니다");
+      }
+
+      const currentRole = state.role;
+
+      state = restored;
+      state.role = currentRole || state.role || "admin";
+      state.route = "settings";
+      state.selectedId = null;
+      state.sub = null;
+
+      ensureProOfficeData();
+      saveState();
+      closeSheet();
+      render();
+
+      toast("선택한 날짜의 자료를 복원했습니다");
+    } catch (error) {
+      console.error(error);
+      toast(error.message || "백업 복원에 실패했습니다");
+    }
+  }
+
+  function deleteInternalBackup(key) {
+    if (!confirm("이 백업을 삭제할까요?")) {
+      return;
+    }
+
+    localStorage.removeItem(key);
+
+    const index = getBackupIndex().filter(
+      item => item.key !== key
+    );
+
+    saveBackupIndex(index);
+    openBackupManager();
+    toast("백업을 삭제했습니다");
+  }
+
+  function imageFileToCompressedData(file) {
+    return new Promise((resolve, reject) => {
+      if (!file || !file.type.startsWith("image/")) {
+        reject(new Error("사진 파일만 첨부할 수 있습니다"));
+        return;
+      }
+
+      const reader = new FileReader();
+
+      reader.onerror = () => {
+        reject(new Error("사진을 읽지 못했습니다"));
+      };
+
+      reader.onload = () => {
+        const image = new Image();
+
+        image.onerror = () => {
+          reject(new Error("사진 형식을 읽지 못했습니다"));
+        };
+
+        image.onload = () => {
+          const maxSide = 960;
+          const originalWidth = image.naturalWidth || image.width;
+          const originalHeight = image.naturalHeight || image.height;
+
+          let width = originalWidth;
+          let height = originalHeight;
+
+          if (width > maxSide || height > maxSide) {
+            const ratio = Math.min(
+              maxSide / width,
+              maxSide / height
+            );
+
+            width = Math.round(width * ratio);
+            height = Math.round(height * ratio);
+          }
+
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+
+          const context = canvas.getContext("2d");
+
+          context.fillStyle = "#ffffff";
+          context.fillRect(0, 0, width, height);
+          context.drawImage(image, 0, 0, width, height);
+
+          let dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+
+          if (dataUrl.length > 450000) {
+            dataUrl = canvas.toDataURL("image/jpeg", 0.52);
+          }
+
+          resolve({
+            id: `PHOTO-${Date.now()}-${Math.random()
+              .toString(36)
+              .slice(2, 7)}`,
+            name: file.name || "검침사진.jpg",
+            type: "image/jpeg",
+            dataUrl,
+            width,
+            height,
+            originalSize: file.size || 0,
+            savedAt: new Date().toISOString()
+          });
+        };
+
+        image.src = String(reader.result);
+      };
+
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function addWorkLogPhotos(event) {
+    const files = Array.from(event.target.files || []);
+
+    if (!files.length) return;
+
+    const available = 3 - workLogPhotos.length;
+
+    if (available <= 0) {
+      event.target.value = "";
+      return toast("사진은 최대 3장까지 첨부할 수 있습니다");
+    }
+
+    const selected = files.slice(0, available);
+
+    try {
+      for (const file of selected) {
+        const photo = await imageFileToCompressedData(file);
+        workLogPhotos.push(photo);
+      }
+
+      if (files.length > available) {
+        toast(`최대 3장까지만 첨부했습니다`);
+      } else {
+        toast(`${selected.length}장의 사진을 첨부했습니다`);
+      }
+
+      renderWorkLogPhotoPreview();
+    } catch (error) {
+      console.error(error);
+      toast(error.message || "사진을 처리하지 못했습니다");
+    } finally {
+      event.target.value = "";
+    }
+  }
+
+  function renderWorkLogPhotoPreview() {
+    const container = document.getElementById(
+      "workLogPhotoPreview"
+    );
+
+    if (!container) return;
+
+    if (!workLogPhotos.length) {
+      container.innerHTML = `
+        <div class="empty" style="padding:20px 10px">
+          첨부한 검침 사진이 없습니다.
+        </div>
+      `;
+      return;
+    }
+
+    container.innerHTML = `
+      <div style="
+        display:grid;
+        grid-template-columns:repeat(3,1fr);
+        gap:8px;
+        margin-top:10px
+      ">
+        ${workLogPhotos.map((photo, index) => `
+          <div style="position:relative">
+            <img
+              src="${photo.dataUrl}"
+              alt="기기 사용매수 사진 ${index + 1}"
+              onclick="showWorkLogPhoto(${index})"
+              style="
+                display:block;
+                width:100%;
+                aspect-ratio:1/1;
+                object-fit:cover;
+                border-radius:12px;
+                border:1px solid var(--line)
+              "
+            >
+
+            <button
+              type="button"
+              onclick="removeWorkLogPhoto(${index})"
+              aria-label="사진 삭제"
+              style="
+                position:absolute;
+                top:5px;
+                right:5px;
+                width:31px;
+                height:31px;
+                border:0;
+                border-radius:50%;
+                background:rgba(15,23,42,.82);
+                color:white;
+                font-size:18px
+              ">
+              ×
+            </button>
+          </div>
+        `).join("")}
+      </div>
+
+      <div class="sub">
+        ${workLogPhotos.length}/3장 · 저장 시 자동으로 업무일지에 연결됩니다.
+      </div>
+    `;
+  }
+
+  function removeWorkLogPhoto(index) {
+    workLogPhotos.splice(index, 1);
+    renderWorkLogPhotoPreview();
+    toast("사진을 삭제했습니다");
+  }
+
+  function showWorkLogPhoto(index) {
+    const photo = workLogPhotos[index];
+
+    if (!photo) return;
+
+    photoPreviewIndex = index;
+
+    sheet(`
+      <h2>검침 사진 ${index + 1}</h2>
+
+      <img
+        src="${photo.dataUrl}"
+        alt="기기 사용매수 사진"
+        style="
+          display:block;
+          width:100%;
+          max-height:70vh;
+          object-fit:contain;
+          border-radius:14px;
+          background:#111827
+        "
+      >
+
+      <div class="sub" style="margin:10px 0">
+        ${esc(photo.name)} · ${esc(photo.savedAt)}
+      </div>
+
+      <button
+        class="btn danger"
+        onclick="removePhotoFromPreview(${index})">
+        이 사진 삭제
+      </button>
+
+      <button
+        class="btn outline"
+        style="margin-top:8px"
+        onclick="closeSheet()">
+        닫기
+      </button>
+    `);
+  }
+
+  function removePhotoFromPreview(index) {
+    workLogPhotos.splice(index, 1);
+    closeSheet();
+    renderWorkLogPhotoPreview();
+    toast("사진을 삭제했습니다");
+  }
+
+  function customerForWorkLog(customerId) {
+    return state.admin.customers.find(
+      item => item.id === customerId
+    );
+  }
+
+  function deviceForWorkLog(deviceId) {
+    return state.admin.devices.find(
+      item => item.id === deviceId
+    );
+  }
+
+  function openPhotoWorkLogEntry(jobId) {
+    ensureProOfficeData();
+    workLogPhotos = [];
+
+    const jobs = state.admin.assignments || [];
+    const selectedJob = jobs.find(item => item.id === jobId);
+    const firstCustomerId = selectedJob
+      ? selectedJob.customerId
+      : state.admin.customers[0]?.id || "";
+
+    const firstDeviceId = selectedJob
+      ? selectedJob.deviceId
+      : state.admin.devices.find(
+          item => item.customerId === firstCustomerId
+        )?.id || "";
+
+    sheet(`
+      <h2>업무일지 작성</h2>
+
+      <form onsubmit="savePhotoWorkLog(event)">
+        <section class="card" style="box-shadow:none">
+          <label>작업 일자</label>
+          <input
+            name="date"
+            type="date"
+            value="${localDateText()}"
+            required
+          >
+
+          <label>A/S 작업 연결</label>
+          <select
+            name="jobId"
+            onchange="selectWorkLogJob(this.value)">
+            <option value="">직접 작성</option>
+            ${jobs.map(job => {
+              const customer = customerForWorkLog(
+                job.customerId
+              );
+
+              const device = deviceForWorkLog(
+                job.deviceId
+              );
+
+              return `
+                <option
+                  value="${job.id}"
+                  ${selectedJob && selectedJob.id === job.id
+                    ? "selected"
+                    : ""}>
+                  ${esc(customer ? customer.name : "")} ·
+                  ${esc(device ? device.model : "")} ·
+                  ${esc(job.symptom)}
+                </option>
+              `;
+            }).join("")}
+          </select>
+
+          <label>거래처</label>
+          <select
+            id="photoWorkCustomer"
+            name="customerId"
+            onchange="changePhotoWorkCustomer(this.value)"
+            required>
+            ${state.admin.customers.map(customer => `
+              <option
+                value="${customer.id}"
+                ${customer.id === firstCustomerId
+                  ? "selected"
+                  : ""}>
+                ${esc(customer.name)}
+              </option>
+            `).join("")}
+          </select>
+
+          <label>장비</label>
+          <select
+            id="photoWorkDevice"
+            name="deviceId"
+            required>
+            ${state.admin.devices
+              .filter(device =>
+                device.customerId === firstCustomerId
+              )
+              .map(device => `
+                <option
+                  value="${device.id}"
+                  ${device.id === firstDeviceId
+                    ? "selected"
+                    : ""}>
+                  ${esc(device.model)} · ${esc(device.serial)}
+                </option>
+              `).join("")}
+          </select>
+
+          <label>담당 기사</label>
+          <input
+            name="technician"
+            value="${esc(
+              state.technician.name.replace(" 기사", "")
+            )}"
+            required
+          >
+
+          <label>업무 제목</label>
+          <input
+            name="title"
+            value="${esc(
+              selectedJob ? selectedJob.symptom : ""
+            )}"
+            placeholder="예: 정기 검침 및 장비 점검"
+            required
+          >
+
+          <label>처리 내용</label>
+          <textarea
+            name="action"
+            placeholder="점검 내용, 조치 사항, 고객 안내 내용을 입력하세요"
+            required></textarea>
+
+          <div class="line"></div>
+
+          <div class="title">작업 후 누적 사용매수</div>
+          <div class="sub">
+            복합기 화면에 표시된 누적 카운터를 입력하세요.
+          </div>
+
+          <label>흑백 누적</label>
+          <input
+            name="monoCounter"
+            inputmode="numeric"
+            value="${esc(
+              selectedJob
+                ? String(
+                    deviceForWorkLog(
+                      selectedJob.deviceId
+                    )?.counter || 0
+                  )
+                : "0"
+            )}"
+            required
+          >
+
+          <label>컬러 A4 누적</label>
+          <input
+            name="colorA4Counter"
+            inputmode="numeric"
+            value="0"
+            required
+          >
+
+          <label>컬러 A3 누적</label>
+          <input
+            name="colorA3Counter"
+            inputmode="numeric"
+            value="0"
+            required
+          >
+
+          <label>소요 시간(분)</label>
+          <input
+            name="minutes"
+            inputmode="numeric"
+            value="60"
+          >
+
+          <div class="line"></div>
+
+          <div class="title">기기 사용매수 사진</div>
+          <div class="sub">
+            복합기 카운터 화면을 촬영하거나 갤러리에서 선택하세요.
+            최대 3장까지 첨부됩니다.
+          </div>
+
+          <label
+            class="btn secondary"
+            style="margin-top:12px">
+            카메라 촬영 또는 사진 선택
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              multiple
+              onchange="addWorkLogPhotos(event)"
+              style="display:none"
+            >
+          </label>
+
+          <div id="workLogPhotoPreview">
+            <div class="empty" style="padding:20px 10px">
+              첨부한 검침 사진이 없습니다.
+            </div>
+          </div>
+        </section>
+
+        <button class="btn primary" type="submit">
+          업무일지와 검침 저장
+        </button>
+
+        <button
+          class="btn outline"
+          type="button"
+          style="margin-top:8px"
+          onclick="closeSheet()">
+          취소
+        </button>
+      </form>
+    `);
+  }
+
+  function selectWorkLogJob(jobId) {
+    const job = state.admin.assignments.find(
+      item => item.id === jobId
+    );
+
+    if (!job) return;
+
+    const customerSelect = document.getElementById(
+      "photoWorkCustomer"
+    );
+
+    if (customerSelect) {
+      customerSelect.value = job.customerId;
+    }
+
+    changePhotoWorkCustomer(
+      job.customerId,
+      job.deviceId
+    );
+  }
+
+  function changePhotoWorkCustomer(
+    customerId,
+    selectedDeviceId
+  ) {
+    const deviceSelect = document.getElementById(
+      "photoWorkDevice"
+    );
+
+    if (!deviceSelect) return;
+
+    const devices = state.admin.devices.filter(
+      device => device.customerId === customerId
+    );
+
+    deviceSelect.innerHTML = devices.map(device => `
+      <option
+        value="${device.id}"
+        ${device.id === selectedDeviceId
+          ? "selected"
+          : ""}>
+        ${esc(device.model)} · ${esc(device.serial)}
+      </option>
+    `).join("");
+  }
+
+  function cleanCounter(value) {
+    return Number(
+      String(value || "0").replace(/[^\d]/g, "")
+    );
+  }
+
+  function savePhotoWorkLog(event) {
+    event.preventDefault();
+
+    const form = new FormData(event.target);
+    const deviceId = String(form.get("deviceId"));
+    const customerId = String(form.get("customerId"));
+    const date = String(form.get("date"));
+    const monoCounter = cleanCounter(
+      form.get("monoCounter")
+    );
+    const colorA4Counter = cleanCounter(
+      form.get("colorA4Counter")
+    );
+    const colorA3Counter = cleanCounter(
+      form.get("colorA3Counter")
+    );
+
+    const device = deviceForWorkLog(deviceId);
+    const customer = customerForWorkLog(customerId);
+
+    if (!device || !customer) {
+      return toast("거래처와 장비를 확인하세요");
+    }
+
+    const existingReading = state.admin.meterReadings.find(
+      reading =>
+        reading.deviceId === deviceId &&
+        reading.date === date
+    );
+
+    const readingData = {
+      deviceId,
+      customerId,
+      date,
+      monoCounter,
+      colorA4Counter,
+      colorA3Counter,
+      source: "업무일지 검침",
+      recordedBy: String(form.get("technician")),
+      updatedAt: new Date().toISOString()
+    };
+
+    if (existingReading) {
+      Object.assign(existingReading, readingData);
+    } else {
+      state.admin.meterReadings.push({
+        id: nextId("MR"),
+        ...readingData
+      });
+    }
+
+    const workLog = {
+      id: nextId("WL"),
+      date,
+      technician: String(form.get("technician")),
+      customerId,
+      deviceId,
+      jobId: String(form.get("jobId") || ""),
+      title: String(form.get("title")),
+      action: String(form.get("action")),
+      status: "작성 완료",
+      minutes: cleanCounter(form.get("minutes")),
+      reading: {
+        monoCounter,
+        colorA4Counter,
+        colorA3Counter
+      },
+      photos: workLogPhotos.map(photo => ({
+        ...photo
+      })),
+      createdAt: new Date().toISOString(),
+      customerName: customer.name,
+      deviceModel: device.model,
+      deviceSerial: device.serial
+    };
+
+    try {
+      createInternalBackup(
+        "업무일지 저장 직전 안전 백업",
+        true
+      );
+
+      state.admin.workLogs.unshift(workLog);
+
+      if (monoCounter >= Number(device.counter || 0)) {
+        device.counter = monoCounter;
+        device.lastSeen = "업무일지 검침";
+      }
+
+      saveState();
+
+      workLogPhotos = [];
+      closeSheet();
+      render();
+
+      toast(
+        `업무일지 저장 완료 · 사진 ${workLog.photos.length}장`
+      );
+    } catch (error) {
+      console.error(error);
+
+      if (
+        error &&
+        (
+          error.name === "QuotaExceededError" ||
+          String(error.message).includes("quota")
+        )
+      ) {
+        toast(
+          "사진 저장공간이 부족합니다. 사진 수를 줄이거나 백업을 정리하세요"
+        );
+      } else {
+        toast("업무일지를 저장하지 못했습니다");
+      }
+    }
+  }
+
+  function openWorkLogList() {
+    ensureProOfficeData();
+
+    const logs = state.admin.workLogs || [];
+
+    sheet(`
+      <h2>업무일지</h2>
+
+      <button
+        class="btn primary"
+        onclick="openPhotoWorkLogEntry()">
+        새 업무일지 작성
+      </button>
+
+      <div class="section-title">
+        <h2>최근 기록</h2>
+        <span>${logs.length}건</span>
+      </div>
+
+      ${
+        logs.length
+          ? logs.map(log => {
+            const customer =
+              customerForWorkLog(log.customerId);
+
+            const device =
+              deviceForWorkLog(log.deviceId);
+
+            const photos = Array.isArray(log.photos)
+              ? log.photos
+              : [];
+
+            return `
+              <article
+                class="card tap"
+                onclick="openWorkLogDetail('${log.id}')"
+                style="box-shadow:none">
+                <div class="row">
+                  <div class="grow">
+                    <div class="title">
+                      ${esc(log.date)} ·
+                      ${esc(
+                        customer
+                          ? customer.name
+                          : log.customerName || ""
+                      )}
+                    </div>
+
+                    <div class="sub">
+                      ${esc(
+                        device
+                          ? device.model
+                          : log.deviceModel || ""
+                      )}<br>
+                      ${esc(log.title)}
+                    </div>
+                  </div>
+
+                  <span class="badge ${
+                    photos.length ? "blue" : "gray"
+                  }">
+                    사진 ${photos.length}장
+                  </span>
+                </div>
+              </article>
+            `;
+          }).join("")
+          : `<div class="empty">작성된 업무일지가 없습니다.</div>`
+      }
+
+      <button
+        class="btn outline"
+        onclick="closeSheet()">
+        닫기
+      </button>
+    `);
+  }
+
+  function openWorkLogDetail(logId) {
+    const log = state.admin.workLogs.find(
+      item => item.id === logId
+    );
+
+    if (!log) {
+      return toast("업무일지를 찾을 수 없습니다");
+    }
+
+    const customer = customerForWorkLog(
+      log.customerId
+    );
+
+    const device = deviceForWorkLog(
+      log.deviceId
+    );
+
+    const photos = Array.isArray(log.photos)
+      ? log.photos
+      : [];
+
+    sheet(`
+      <h2>업무일지 상세</h2>
+
+      <section class="card" style="box-shadow:none">
+        <div class="row">
+          <div class="grow">
+            <div class="title">${esc(log.title)}</div>
+            <div class="sub">
+              ${esc(log.date)} · ${esc(log.technician)}
+            </div>
+          </div>
+
+          <span class="badge green">
+            ${esc(log.status || "작성 완료")}
+          </span>
+        </div>
+
+        <div class="line"></div>
+
+        <div class="kv">
+          <span>거래처</span>
+          <b>${esc(
+            customer
+              ? customer.name
+              : log.customerName || ""
+          )}</b>
+        </div>
+
+        <div class="kv">
+          <span>장비</span>
+          <b>${esc(
+            device
+              ? `${device.model} / ${device.serial}`
+              : `${log.deviceModel || ""} / ${log.deviceSerial || ""}`
+          )}</b>
+        </div>
+
+        <div class="kv">
+          <span>처리 내용</span>
+          <b>${esc(log.action)}</b>
+        </div>
+
+        <div class="kv">
+          <span>소요 시간</span>
+          <b>${num(log.minutes || 0)}분</b>
+        </div>
+      </section>
+
+      <section class="card" style="box-shadow:none">
+        <div class="title">누적 사용매수</div>
+
+        <div class="kv">
+          <span>흑백</span>
+          <b>${num(log.reading?.monoCounter || 0)}매</b>
+        </div>
+
+        <div class="kv">
+          <span>컬러 A4</span>
+          <b>${num(log.reading?.colorA4Counter || 0)}매</b>
+        </div>
+
+        <div class="kv">
+          <span>컬러 A3</span>
+          <b>${num(log.reading?.colorA3Counter || 0)}매</b>
+        </div>
+      </section>
+
+      <section class="card" style="box-shadow:none">
+        <div class="title">
+          기기 사용매수 사진 ${photos.length}장
+        </div>
+
+        ${
+          photos.length
+            ? `
+              <div style="
+                display:grid;
+                grid-template-columns:repeat(2,1fr);
+                gap:9px;
+                margin-top:12px
+              ">
+                ${photos.map((photo, index) => `
+                  <img
+                    src="${photo.dataUrl}"
+                    alt="검침사진 ${index + 1}"
+                    onclick="showSavedWorkLogPhoto('${log.id}',${index})"
+                    style="
+                      display:block;
+                      width:100%;
+                      aspect-ratio:4/3;
+                      object-fit:cover;
+                      border-radius:12px;
+                      border:1px solid var(--line)
+                    "
+                  >
+                `).join("")}
+              </div>
+            `
+            : `
+              <div class="empty" style="padding:20px 10px">
+                첨부된 사진이 없습니다.
+              </div>
+            `
+        }
+      </section>
+
+      <button
+        class="btn outline"
+        onclick="openWorkLogList()">
+        목록으로
+      </button>
+    `);
+  }
+
+  function showSavedWorkLogPhoto(logId, index) {
+    const log = state.admin.workLogs.find(
+      item => item.id === logId
+    );
+
+    const photo = log?.photos?.[index];
+
+    if (!photo) {
+      return toast("사진을 찾을 수 없습니다");
+    }
+
+    sheet(`
+      <h2>기기 사용매수 사진</h2>
+
+      <img
+        src="${photo.dataUrl}"
+        alt="기기 사용매수 사진"
+        style="
+          display:block;
+          width:100%;
+          max-height:72vh;
+          object-fit:contain;
+          border-radius:14px;
+          background:#111827
+        "
+      >
+
+      <div class="sub" style="margin:10px 0">
+        ${esc(log.date)} ·
+        ${esc(log.customerName || "")} ·
+        ${esc(log.deviceModel || "")}
+      </div>
+
+      <button
+        class="btn outline"
+        onclick="openWorkLogDetail('${logId}')">
+        업무일지로 돌아가기
+      </button>
+    `);
+  }
+
+  /*
+    기존 v2.3 업무일지 버튼을 사진 첨부 업무일지로 교체
+  */
+  if (typeof window.openWorkLogEntry === "function") {
+    window.openWorkLogEntry = openPhotoWorkLogEntry;
+  }
+
+  /*
+    관리자 설정 화면에 자동백업과 사진 업무일지 메뉴 추가
+  */
+  const previousSettingsScreenV24 = settingsScreen;
+
+  settingsScreen = function () {
+    let html = previousSettingsScreenV24();
+
+    html = html.replace(
+      /<div class="kv"><span>앱 버전<\/span><b>[^<]+<\/b><\/div>/,
+      `<div class="kv"><span>앱 버전</span><b>${PRO_VERSION}</b></div>`
+    );
+
+    if (state.role !== "admin") {
+      return html;
+    }
+
+    const lastBackup =
+      localStorage.getItem(LAST_BACKUP_KEY) ||
+      "아직 없음";
+
+    const module = `
+      <section class="card">
+        <div class="title">업무일지·검침사진</div>
+
+        <div class="sub">
+          기사 업무일지에 흑백·컬러 A4·컬러 A3 누적값과
+          기기 카운터 사진을 최대 3장까지 저장합니다.
+        </div>
+
+        <button
+          class="btn primary"
+          style="margin-top:12px"
+          onclick="openPhotoWorkLogEntry()">
+          사진 업무일지 작성
+        </button>
+
+        <button
+          class="btn secondary"
+          style="margin-top:8px"
+          onclick="openWorkLogList()">
+          업무일지 목록
+        </button>
+      </section>
+
+      <section class="card tap" onclick="openBackupManager()">
+        <div class="row">
+          <div class="grow">
+            <div class="title">매일 자동백업</div>
+
+            <div class="sub">
+              앱 실행 시 하루 한 번 자동 저장<br>
+              마지막 백업: ${esc(lastBackup)}
+            </div>
+          </div>
+
+          <span style="
+            font-size:24px;
+            color:var(--brand)
+          ">›</span>
+        </div>
+      </section>
+    `;
+
+    const marker =
+      '<div class="grid2"><button class="btn outline" onclick="setRole(\'admin\')">';
+
+    if (html.includes(marker)) {
+      html = html.replace(
+        marker,
+        module + marker
+      );
+    } else {
+      html = html.replace(
+        "</main>",
+        module + "</main>"
+      );
+    }
+
+    return html;
+  };
+
+  window.openBackupManager = openBackupManager;
+  window.toggleAutomaticBackup = toggleAutomaticBackup;
+  window.createBackupNow = createBackupNow;
+  window.downloadLatestBackup = downloadLatestBackup;
+  window.downloadInternalBackup = downloadInternalBackup;
+  window.restoreInternalBackup = restoreInternalBackup;
+  window.deleteInternalBackup = deleteInternalBackup;
+
+  window.openPhotoWorkLogEntry = openPhotoWorkLogEntry;
+  window.selectWorkLogJob = selectWorkLogJob;
+  window.changePhotoWorkCustomer = changePhotoWorkCustomer;
+  window.addWorkLogPhotos = addWorkLogPhotos;
+  window.renderWorkLogPhotoPreview =
+    renderWorkLogPhotoPreview;
+  window.removeWorkLogPhoto = removeWorkLogPhoto;
+  window.showWorkLogPhoto = showWorkLogPhoto;
+  window.removePhotoFromPreview = removePhotoFromPreview;
+  window.savePhotoWorkLog = savePhotoWorkLog;
+  window.openWorkLogList = openWorkLogList;
+  window.openWorkLogDetail = openWorkLogDetail;
+  window.showSavedWorkLogPhoto =
+    showSavedWorkLogPhoto;
+
+  ensureProOfficeData();
+  runDailyAutomaticBackup();
+  render();
+
+  console.log(
+    "프로오피스 업무일지·자동백업 모듈",
+    PRO_VERSION
+  );
+})();
+  </script>
 </body>
 </html>
