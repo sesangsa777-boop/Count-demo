@@ -3922,5 +3922,2812 @@
   );
 })();
   </script>
+  <script>
+/* 프로오피스 v2.5.0
+   관리자·기사 업무일지 권한
+   기사 업무일지 목록·인쇄
+   세금계산서·CMS 수납관리 */
+(function () {
+  "use strict";
+
+  const PROOFFICE_V25 = "2.5.0";
+
+  function v25Id(prefix) {
+    if (typeof nextId === "function") {
+      return nextId(prefix);
+    }
+
+    return `${prefix}-${Date.now()}-${Math.random()
+      .toString(36)
+      .slice(2, 7)}`;
+  }
+
+  function v25Today() {
+    const date = new Date();
+
+    return [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, "0"),
+      String(date.getDate()).padStart(2, "0")
+    ].join("-");
+  }
+
+  function v25Month() {
+    return v25Today().slice(0, 7);
+  }
+
+  function v25CleanNumber(value) {
+    return Number(
+      String(value == null ? "" : value)
+        .replace(/[^\d-]/g, "")
+    ) || 0;
+  }
+
+  function v25Money(value) {
+    return `${Number(value || 0).toLocaleString("ko-KR")}원`;
+  }
+
+  function v25Escape(value) {
+    if (typeof esc === "function") {
+      return esc(value == null ? "" : String(value));
+    }
+
+    return String(value == null ? "" : value)
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#039;");
+  }
+
+  function v25Customer(customerId) {
+    return state.admin.customers.find(
+      customer => customer.id === customerId
+    );
+  }
+
+  function v25Device(deviceId) {
+    return state.admin.devices.find(
+      device => device.id === deviceId
+    );
+  }
+
+  function v25EnsureData() {
+    state.admin.workLogs = Array.isArray(
+      state.admin.workLogs
+    )
+      ? state.admin.workLogs
+      : [];
+
+    state.admin.taxInvoices = Array.isArray(
+      state.admin.taxInvoices
+    )
+      ? state.admin.taxInvoices
+      : [];
+
+    state.admin.cmsCustomers = Array.isArray(
+      state.admin.cmsCustomers
+    )
+      ? state.admin.cmsCustomers
+      : [];
+
+    state.admin.cmsWithdrawals = Array.isArray(
+      state.admin.cmsWithdrawals
+    )
+      ? state.admin.cmsWithdrawals
+      : [];
+
+    state.admin.customers.forEach(customer => {
+      let cms = state.admin.cmsCustomers.find(
+        item => item.customerId === customer.id
+      );
+
+      if (!cms) {
+        cms = {
+          id: v25Id("CMS"),
+          customerId: customer.id,
+          enabled: false,
+          bank: "",
+          accountLast4: "",
+          holder: "",
+          withdrawDay: 10,
+          limit: 0,
+          consentStatus: "미등록",
+          consentDate: "",
+          consentExpiry: "",
+          customerNumber: "",
+          providerNumber: "",
+          lastResult: "연동 전",
+          updatedAt: new Date().toISOString()
+        };
+
+        state.admin.cmsCustomers.push(cms);
+      }
+    });
+
+    saveState();
+  }
+
+  function v25CanViewWorkLogs() {
+    return state.role === "admin" || state.role === "tech";
+  }
+
+  function v25CurrentTechnicianName() {
+    return String(
+      state.technician?.name || ""
+    )
+      .replace(/\s*기사\s*$/, "")
+      .trim();
+  }
+
+  function v25VisibleWorkLogs() {
+    if (!v25CanViewWorkLogs()) {
+      return [];
+    }
+
+    const logs = state.admin.workLogs || [];
+
+    if (state.role === "admin") {
+      return [...logs].sort((a, b) =>
+        String(b.date || "").localeCompare(
+          String(a.date || "")
+        )
+      );
+    }
+
+    const technicianName = v25CurrentTechnicianName();
+
+    return logs
+      .filter(log => {
+        const logName = String(
+          log.technician || ""
+        )
+          .replace(/\s*기사\s*$/, "")
+          .trim();
+
+        return !technicianName ||
+          !logName ||
+          logName === technicianName;
+      })
+      .sort((a, b) =>
+        String(b.date || "").localeCompare(
+          String(a.date || "")
+        )
+      );
+  }
+
+  function v25WorkLogRoute() {
+    if (!v25CanViewWorkLogs()) {
+      state.route = "home";
+      state.selectedId = null;
+      state.sub = null;
+      saveState();
+
+      setTimeout(() => {
+        toast("업무일지는 관리자와 기사만 볼 수 있습니다");
+      }, 100);
+
+      return state.role === "customer"
+        ? customerHome()
+        : roleScreen();
+    }
+
+    return v25WorkLogScreen();
+  }
+
+  function v25WorkLogScreen() {
+    const logs = v25VisibleWorkLogs();
+
+    return `${topBar("업무일지")}
+      <main class="screen">
+        <section class="card">
+          <div class="row">
+            <div class="grow">
+              <div class="title">
+                ${state.role === "admin"
+                  ? "전체 기사 업무일지"
+                  : "내 업무일지"}
+              </div>
+
+              <div class="sub">
+                업무 내용, 기기 검침값과 사용매수 사진을 확인하고
+                인쇄하거나 PDF로 저장할 수 있습니다.
+              </div>
+            </div>
+
+            <span class="badge blue">
+              ${logs.length}건
+            </span>
+          </div>
+
+          <button
+            class="btn primary"
+            style="margin-top:12px"
+            onclick="openPhotoWorkLogEntry()">
+            새 업무일지 작성
+          </button>
+        </section>
+
+        ${
+          logs.length
+            ? logs.map(log => {
+              const customer = v25Customer(
+                log.customerId
+              );
+
+              const device = v25Device(
+                log.deviceId
+              );
+
+              const photos = Array.isArray(log.photos)
+                ? log.photos
+                : [];
+
+              return `
+                <article class="card">
+                  <div
+                    class="tap"
+                    onclick="v25OpenWorkLogDetail('${log.id}')">
+
+                    <div class="row">
+                      <div class="grow">
+                        <div class="title">
+                          ${v25Escape(log.date || "")} ·
+                          ${v25Escape(
+                            customer
+                              ? customer.name
+                              : log.customerName || ""
+                          )}
+                        </div>
+
+                        <div class="sub">
+                          ${v25Escape(
+                            device
+                              ? device.model
+                              : log.deviceModel || ""
+                          )}
+                          ${
+                            device?.serial ||
+                            log.deviceSerial
+                              ? " · " +
+                                v25Escape(
+                                  device?.serial ||
+                                  log.deviceSerial
+                                )
+                              : ""
+                          }
+                          <br>
+                          ${v25Escape(log.title || "")}
+                        </div>
+                      </div>
+
+                      <span class="badge ${
+                        photos.length ? "blue" : "gray"
+                      }">
+                        사진 ${photos.length}장
+                      </span>
+                    </div>
+                  </div>
+
+                  <div class="actions">
+                    <button
+                      class="btn secondary"
+                      onclick="v25OpenWorkLogDetail('${log.id}')">
+                      상세보기
+                    </button>
+
+                    <button
+                      class="btn outline"
+                      onclick="v25PrintWorkLog('${log.id}')">
+                      인쇄·PDF
+                    </button>
+                  </div>
+                </article>
+              `;
+            }).join("")
+            : `
+              <div class="empty">
+                작성된 업무일지가 없습니다.
+              </div>
+            `
+        }
+      </main>`;
+  }
+
+  function v25OpenWorkLogDetail(logId) {
+    if (!v25CanViewWorkLogs()) {
+      return toast(
+        "업무일지는 관리자와 기사만 볼 수 있습니다"
+      );
+    }
+
+    const log = state.admin.workLogs.find(
+      item => item.id === logId
+    );
+
+    if (!log) {
+      return toast("업무일지를 찾을 수 없습니다");
+    }
+
+    const customer = v25Customer(log.customerId);
+    const device = v25Device(log.deviceId);
+    const photos = Array.isArray(log.photos)
+      ? log.photos
+      : [];
+
+    sheet(`
+      <h2>업무일지 상세</h2>
+
+      <section class="card" style="box-shadow:none">
+        <div class="row">
+          <div class="grow">
+            <div class="title">
+              ${v25Escape(log.title || "업무일지")}
+            </div>
+
+            <div class="sub">
+              ${v25Escape(log.date || "")} ·
+              ${v25Escape(log.technician || "")}
+            </div>
+          </div>
+
+          <span class="badge green">
+            ${v25Escape(log.status || "작성 완료")}
+          </span>
+        </div>
+
+        <div class="line"></div>
+
+        <div class="kv">
+          <span>거래처</span>
+          <b>
+            ${v25Escape(
+              customer
+                ? customer.name
+                : log.customerName || ""
+            )}
+          </b>
+        </div>
+
+        <div class="kv">
+          <span>장비</span>
+          <b>
+            ${v25Escape(
+              device
+                ? `${device.model} / ${device.serial}`
+                : `${log.deviceModel || ""} / ${log.deviceSerial || ""}`
+            )}
+          </b>
+        </div>
+
+        <div class="kv">
+          <span>처리 내용</span>
+          <b>${v25Escape(log.action || "")}</b>
+        </div>
+
+        <div class="kv">
+          <span>소요 시간</span>
+          <b>${Number(log.minutes || 0).toLocaleString()}분</b>
+        </div>
+      </section>
+
+      <section class="card" style="box-shadow:none">
+        <div class="title">기기 누적 사용매수</div>
+
+        <div class="kv">
+          <span>흑백</span>
+          <b>
+            ${Number(
+              log.reading?.monoCounter || 0
+            ).toLocaleString()}매
+          </b>
+        </div>
+
+        <div class="kv">
+          <span>컬러 A4</span>
+          <b>
+            ${Number(
+              log.reading?.colorA4Counter || 0
+            ).toLocaleString()}매
+          </b>
+        </div>
+
+        <div class="kv">
+          <span>컬러 A3</span>
+          <b>
+            ${Number(
+              log.reading?.colorA3Counter || 0
+            ).toLocaleString()}매
+          </b>
+        </div>
+      </section>
+
+      <section class="card" style="box-shadow:none">
+        <div class="title">
+          기기 사용매수 사진 ${photos.length}장
+        </div>
+
+        ${
+          photos.length
+            ? `
+              <div style="
+                display:grid;
+                grid-template-columns:repeat(2,1fr);
+                gap:9px;
+                margin-top:12px
+              ">
+                ${photos.map((photo, index) => `
+                  <img
+                    src="${photo.dataUrl}"
+                    alt="사용매수 사진 ${index + 1}"
+                    onclick="v25ShowWorkLogPhoto('${log.id}',${index})"
+                    style="
+                      display:block;
+                      width:100%;
+                      aspect-ratio:4/3;
+                      object-fit:cover;
+                      border-radius:12px;
+                      border:1px solid var(--line)
+                    "
+                  >
+                `).join("")}
+              </div>
+            `
+            : `
+              <div class="empty" style="padding:20px 10px">
+                첨부된 사진이 없습니다.
+              </div>
+            `
+        }
+      </section>
+
+      <button
+        class="btn primary"
+        onclick="v25PrintWorkLog('${log.id}')">
+        업무일지 인쇄·PDF
+      </button>
+
+      <button
+        class="btn outline"
+        style="margin-top:8px"
+        onclick="closeSheet();go('workLogs')">
+        업무일지 목록
+      </button>
+
+      <button
+        class="btn outline"
+        style="margin-top:8px"
+        onclick="closeSheet()">
+        닫기
+      </button>
+    `);
+  }
+
+  function v25ShowWorkLogPhoto(logId, index) {
+    if (!v25CanViewWorkLogs()) {
+      return toast("사진 열람 권한이 없습니다");
+    }
+
+    const log = state.admin.workLogs.find(
+      item => item.id === logId
+    );
+
+    const photo = log?.photos?.[index];
+
+    if (!photo) {
+      return toast("사진을 찾을 수 없습니다");
+    }
+
+    sheet(`
+      <h2>기기 사용매수 사진</h2>
+
+      <img
+        src="${photo.dataUrl}"
+        alt="기기 사용매수 사진"
+        style="
+          display:block;
+          width:100%;
+          max-height:72vh;
+          object-fit:contain;
+          border-radius:14px;
+          background:#111827
+        "
+      >
+
+      <div class="sub" style="margin:10px 0">
+        ${v25Escape(log.date || "")} ·
+        ${v25Escape(log.customerName || "")} ·
+        ${v25Escape(log.deviceModel || "")}
+      </div>
+
+      <button
+        class="btn outline"
+        onclick="v25OpenWorkLogDetail('${logId}')">
+        업무일지로 돌아가기
+      </button>
+    `);
+  }
+
+  function v25PrintWorkLog(logId) {
+    if (!v25CanViewWorkLogs()) {
+      return toast(
+        "업무일지는 관리자와 기사만 인쇄할 수 있습니다"
+      );
+    }
+
+    const log = state.admin.workLogs.find(
+      item => item.id === logId
+    );
+
+    if (!log) {
+      return toast("업무일지를 찾을 수 없습니다");
+    }
+
+    const customer = v25Customer(log.customerId);
+    const device = v25Device(log.deviceId);
+    const photos = Array.isArray(log.photos)
+      ? log.photos
+      : [];
+
+    const photoHtml = photos.length
+      ? photos.map((photo, index) => `
+          <figure>
+            <img
+              src="${photo.dataUrl}"
+              alt="검침 사진 ${index + 1}"
+            >
+            <figcaption>
+              사용매수 사진 ${index + 1}
+            </figcaption>
+          </figure>
+        `).join("")
+      : `<p class="empty">첨부된 검침 사진이 없습니다.</p>`;
+
+    const printHtml = `<!doctype html>
+      <html lang="ko">
+      <head>
+        <meta charset="utf-8">
+        <title>프로오피스 업무일지</title>
+
+        <style>
+          @page {
+            size: A4 portrait;
+            margin: 13mm;
+          }
+
+          * {
+            box-sizing: border-box;
+          }
+
+          body {
+            margin: 0;
+            color: #172033;
+            font-family: Arial, "Noto Sans KR", sans-serif;
+          }
+
+          h1 {
+            margin: 0 0 5px;
+            font-size: 24px;
+          }
+
+          .company {
+            color: #1748c7;
+            font-weight: 700;
+            margin-bottom: 18px;
+          }
+
+          table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 18px;
+            font-size: 12px;
+          }
+
+          th,
+          td {
+            border: 1px solid #cfd6e2;
+            padding: 8px;
+            text-align: left;
+            vertical-align: top;
+          }
+
+          th {
+            width: 120px;
+            background: #eef3fb;
+          }
+
+          h2 {
+            margin: 20px 0 9px;
+            font-size: 16px;
+          }
+
+          .photos {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+          }
+
+          figure {
+            margin: 0;
+            page-break-inside: avoid;
+          }
+
+          figure img {
+            display: block;
+            width: 100%;
+            max-height: 250px;
+            object-fit: contain;
+            border: 1px solid #cfd6e2;
+          }
+
+          figcaption {
+            padding-top: 5px;
+            color: #647084;
+            font-size: 10px;
+            text-align: center;
+          }
+
+          .signatures {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 30px;
+            margin-top: 35px;
+          }
+
+          .signature {
+            border-top: 1px solid #748094;
+            padding-top: 8px;
+            text-align: center;
+            font-size: 11px;
+          }
+
+          .footer {
+            margin-top: 20px;
+            color: #6b7280;
+            font-size: 10px;
+          }
+
+          .empty {
+            color: #6b7280;
+          }
+        </style>
+      </head>
+
+      <body>
+        <h1>기기 서비스 업무일지</h1>
+        <div class="company">
+          프로오피스
+        </div>
+
+        <table>
+          <tr>
+            <th>작업 일자</th>
+            <td>${v25Escape(log.date || "")}</td>
+            <th>담당 기사</th>
+            <td>${v25Escape(log.technician || "")}</td>
+          </tr>
+
+          <tr>
+            <th>거래처</th>
+            <td>
+              ${v25Escape(
+                customer
+                  ? customer.name
+                  : log.customerName || ""
+              )}
+            </td>
+            <th>연락처</th>
+            <td>
+              ${v25Escape(customer?.phone || "")}
+            </td>
+          </tr>
+
+          <tr>
+            <th>장비 모델</th>
+            <td>
+              ${v25Escape(
+                device
+                  ? device.model
+                  : log.deviceModel || ""
+              )}
+            </td>
+            <th>일련번호</th>
+            <td>
+              ${v25Escape(
+                device
+                  ? device.serial
+                  : log.deviceSerial || ""
+              )}
+            </td>
+          </tr>
+
+          <tr>
+            <th>설치 위치</th>
+            <td colspan="3">
+              ${v25Escape(device?.location || "")}
+            </td>
+          </tr>
+
+          <tr>
+            <th>업무 제목</th>
+            <td colspan="3">
+              ${v25Escape(log.title || "")}
+            </td>
+          </tr>
+
+          <tr>
+            <th>처리 내용</th>
+            <td colspan="3">
+              ${v25Escape(log.action || "")}
+            </td>
+          </tr>
+
+          <tr>
+            <th>소요 시간</th>
+            <td colspan="3">
+              ${Number(log.minutes || 0).toLocaleString()}분
+            </td>
+          </tr>
+        </table>
+
+        <h2>기기 누적 사용매수</h2>
+
+        <table>
+          <thead>
+            <tr>
+              <th>흑백</th>
+              <th>컬러 A4</th>
+              <th>컬러 A3</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            <tr>
+              <td>
+                ${Number(
+                  log.reading?.monoCounter || 0
+                ).toLocaleString()}매
+              </td>
+
+              <td>
+                ${Number(
+                  log.reading?.colorA4Counter || 0
+                ).toLocaleString()}매
+              </td>
+
+              <td>
+                ${Number(
+                  log.reading?.colorA3Counter || 0
+                ).toLocaleString()}매
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h2>기기 사용매수 사진</h2>
+
+        <div class="photos">
+          ${photoHtml}
+        </div>
+
+        <div class="signatures">
+          <div class="signature">
+            담당 기사 서명
+          </div>
+
+          <div class="signature">
+            고객 확인 서명
+          </div>
+        </div>
+
+        <div class="footer">
+          프로오피스에서 출력한 업무일지입니다.
+        </div>
+
+        <script>
+          window.onload = function () {
+            setTimeout(function () {
+              window.print();
+            }, 400);
+          };
+        <\/script>
+      </body>
+      </html>`;
+
+    const printWindow = window.open("", "_blank");
+
+    if (!printWindow) {
+      return toast(
+        "인쇄 창을 열 수 없습니다. 팝업을 허용한 후 다시 시도하세요"
+      );
+    }
+
+    printWindow.document.open();
+    printWindow.document.write(printHtml);
+    printWindow.document.close();
+  }
+
+  function v25InvoiceStatusClass(status) {
+    if (
+      status === "발행 완료" ||
+      status === "수납 완료"
+    ) {
+      return "green";
+    }
+
+    if (
+      status === "발행 취소" ||
+      status === "오류"
+    ) {
+      return "red";
+    }
+
+    if (status === "발행 예정") {
+      return "amber";
+    }
+
+    return "gray";
+  }
+
+  function v25CmsStatusClass(status) {
+    if (status === "출금 성공") {
+      return "green";
+    }
+
+    if (
+      status === "출금 실패" ||
+      status === "출금 취소"
+    ) {
+      return "red";
+    }
+
+    if (
+      status === "출금 예정" ||
+      status === "재출금 예정"
+    ) {
+      return "amber";
+    }
+
+    return "blue";
+  }
+
+  function v25BillingCmsScreen() {
+    if (state.role !== "admin") {
+      return adminDashboard();
+    }
+
+    v25EnsureData();
+
+    const invoices = [...state.admin.taxInvoices]
+      .sort((a, b) =>
+        String(b.issueDate || "").localeCompare(
+          String(a.issueDate || "")
+        )
+      );
+
+    const withdrawals = [
+      ...state.admin.cmsWithdrawals
+    ].sort((a, b) =>
+      String(b.withdrawDate || "").localeCompare(
+        String(a.withdrawDate || "")
+      )
+    );
+
+    const invoiceTotal = invoices
+      .filter(invoice =>
+        invoice.status !== "발행 취소"
+      )
+      .reduce(
+        (sum, invoice) =>
+          sum + Number(invoice.total || 0),
+        0
+      );
+
+    const successTotal = withdrawals
+      .filter(item => item.status === "출금 성공")
+      .reduce(
+        (sum, item) =>
+          sum + Number(item.amount || 0),
+        0
+      );
+
+    const failedCount = withdrawals.filter(
+      item => item.status === "출금 실패"
+    ).length;
+
+    const tab = state.sub === "cms"
+      ? "cms"
+      : "invoice";
+
+    return `${topBar("세금계산서·CMS")}
+      <main class="screen">
+        <div class="grid3">
+          <div class="metric">
+            <small>세금계산서 합계</small>
+            <strong style="font-size:15px">
+              ${v25Money(invoiceTotal)}
+            </strong>
+          </div>
+
+          <div class="metric">
+            <small>CMS 수납</small>
+            <strong style="font-size:15px">
+              ${v25Money(successTotal)}
+            </strong>
+          </div>
+
+          <div class="metric">
+            <small>출금 실패</small>
+            <strong>${failedCount}건</strong>
+          </div>
+        </div>
+
+        <div class="tab-row">
+          <button
+            class="chip ${tab === "invoice" ? "on" : ""}"
+            onclick="setSub('invoice')">
+            세금계산서
+          </button>
+
+          <button
+            class="chip ${tab === "cms" ? "on" : ""}"
+            onclick="setSub('cms')">
+            CMS 출금
+          </button>
+        </div>
+
+        ${
+          tab === "invoice"
+            ? v25InvoiceList(invoices)
+            : v25CmsList(withdrawals)
+        }
+      </main>`;
+  }
+
+  function v25InvoiceList(invoices) {
+    return `
+      <section class="card">
+        <div class="title">세금계산서 관리</div>
+
+        <div class="sub">
+          청구금액으로 세금계산서를 작성하고 발행 상태를 관리합니다.
+        </div>
+
+        <button
+          class="btn primary"
+          style="margin-top:12px"
+          onclick="v25OpenInvoiceForm()">
+          세금계산서 작성
+        </button>
+      </section>
+
+      <div class="notice">
+        현재 버전의 ‘발행 완료’는 프로오피스 내부 발행대장
+        상태입니다. 국세청 전자세금계산서 전송은 홈택스 또는
+        전자세금계산서 업체 API 연결 후 실제 발행됩니다.
+      </div>
+
+      ${
+        invoices.length
+          ? invoices.map(invoice => {
+            const customer = v25Customer(
+              invoice.customerId
+            );
+
+            return `
+              <article class="card">
+                <div class="row">
+                  <div class="grow">
+                    <div class="title">
+                      ${v25Escape(
+                        customer
+                          ? customer.name
+                          : invoice.customerName || ""
+                      )}
+                    </div>
+
+                    <div class="sub">
+                      ${v25Escape(invoice.issueDate || "")} ·
+                      ${v25Escape(invoice.billingMonth || "")}
+                      청구분<br>
+                      ${v25Escape(invoice.itemName || "")}
+                    </div>
+                  </div>
+
+                  <span class="badge ${
+                    v25InvoiceStatusClass(
+                      invoice.status
+                    )
+                  }">
+                    ${v25Escape(invoice.status || "작성")}
+                  </span>
+                </div>
+
+                <div class="kv">
+                  <span>공급가액</span>
+                  <b>${v25Money(invoice.supply)}</b>
+                </div>
+
+                <div class="kv">
+                  <span>부가세</span>
+                  <b>${v25Money(invoice.vat)}</b>
+                </div>
+
+                <div class="kv">
+                  <span>합계</span>
+                  <b>${v25Money(invoice.total)}</b>
+                </div>
+
+                <div class="actions">
+                  <button
+                    class="btn secondary"
+                    onclick="v25PrintInvoice('${invoice.id}')">
+                    인쇄·PDF
+                  </button>
+
+                  <button
+                    class="btn outline"
+                    onclick="v25OpenInvoiceActions('${invoice.id}')">
+                    상태·CMS
+                  </button>
+                </div>
+              </article>
+            `;
+          }).join("")
+          : `
+            <div class="empty">
+              작성된 세금계산서가 없습니다.
+            </div>
+          `
+      }
+    `;
+  }
+
+  function v25CmsList(withdrawals) {
+    return `
+      <section class="card">
+        <div class="title">CMS 출금 관리</div>
+
+        <div class="sub">
+          고객 출금동의, 출금 예정일, 출금 결과와 재출금을 관리합니다.
+        </div>
+
+        <button
+          class="btn primary"
+          style="margin-top:12px"
+          onclick="v25OpenCmsCustomerList()">
+          고객 CMS 정보 관리
+        </button>
+
+        <button
+          class="btn secondary"
+          style="margin-top:8px"
+          onclick="v25OpenWithdrawalForm()">
+          CMS 출금 예정 등록
+        </button>
+      </section>
+
+      <div class="notice">
+        실제 은행계좌 자동출금은 CMS 업체 계약, 고객 출금동의,
+        보안 서버와 API 인증이 필요합니다. 현재는 출금 요청대장과
+        성공·실패·재출금 및 회계 반영을 관리합니다.
+      </div>
+
+      ${
+        withdrawals.length
+          ? withdrawals.map(item => {
+            const customer = v25Customer(
+              item.customerId
+            );
+
+            return `
+              <article class="card">
+                <div class="row">
+                  <div class="grow">
+                    <div class="title">
+                      ${v25Escape(
+                        customer
+                          ? customer.name
+                          : item.customerName || ""
+                      )}
+                    </div>
+
+                    <div class="sub">
+                      출금일 ${v25Escape(
+                        item.withdrawDate || ""
+                      )}
+                      ${
+                        item.billingMonth
+                          ? " · " +
+                            v25Escape(
+                              item.billingMonth
+                            ) +
+                            " 청구분"
+                          : ""
+                      }
+                    </div>
+                  </div>
+
+                  <span class="badge ${
+                    v25CmsStatusClass(item.status)
+                  }">
+                    ${v25Escape(item.status)}
+                  </span>
+                </div>
+
+                <div class="kv">
+                  <span>출금금액</span>
+                  <b>${v25Money(item.amount)}</b>
+                </div>
+
+                <div class="kv">
+                  <span>실패 사유</span>
+                  <b>
+                    ${v25Escape(
+                      item.failureReason || "-"
+                    )}
+                  </b>
+                </div>
+
+                <button
+                  class="btn outline"
+                  style="margin-top:10px"
+                  onclick="v25OpenWithdrawalActions('${item.id}')">
+                  출금 결과 처리
+                </button>
+              </article>
+            `;
+          }).join("")
+          : `
+            <div class="empty">
+              등록된 CMS 출금 내역이 없습니다.
+            </div>
+          `
+      }
+    `;
+  }
+
+  function v25OpenInvoiceForm() {
+    const customers = state.admin.customers;
+
+    if (!customers.length) {
+      return toast("등록된 거래처가 없습니다");
+    }
+
+    sheet(`
+      <h2>세금계산서 작성</h2>
+
+      <form onsubmit="v25SaveInvoice(event)">
+        <section class="card" style="box-shadow:none">
+          <label>거래처</label>
+
+          <select
+            name="customerId"
+            onchange="v25FillInvoiceAmount(this.value)"
+            required>
+            ${customers.map(customer => `
+              <option value="${customer.id}">
+                ${v25Escape(customer.name)}
+              </option>
+            `).join("")}
+          </select>
+
+          <label>청구 월</label>
+
+          <input
+            name="billingMonth"
+            type="month"
+            value="${v25Month()}"
+            required
+          >
+
+          <label>작성일</label>
+
+          <input
+            name="issueDate"
+            type="date"
+            value="${v25Today()}"
+            required
+          >
+
+          <label>품목</label>
+
+          <input
+            name="itemName"
+            value="복합기 임대료 및 사용료"
+            required
+          >
+
+          <label>공급가액</label>
+
+          <input
+            id="v25InvoiceSupply"
+            name="supply"
+            inputmode="numeric"
+            value="${Number(
+              customers[0].baseFee || 0
+            ).toLocaleString()}"
+            oninput="v25UpdateInvoiceTotal()"
+            required
+          >
+
+          <label>부가세</label>
+
+          <input
+            id="v25InvoiceVat"
+            name="vat"
+            inputmode="numeric"
+            value="${Math.floor(
+              Number(customers[0].baseFee || 0) * 0.1
+            ).toLocaleString()}"
+            oninput="v25UpdateInvoiceTotal()"
+            required
+          >
+
+          <div class="line"></div>
+
+          <div class="row">
+            <strong>합계금액</strong>
+            <strong id="v25InvoiceTotal">
+              ${v25Money(
+                Number(customers[0].baseFee || 0) +
+                Math.floor(
+                  Number(customers[0].baseFee || 0) *
+                  0.1
+                )
+              )}
+            </strong>
+          </div>
+
+          <label>비고</label>
+
+          <textarea
+            name="memo"
+            placeholder="세금계산서 비고"></textarea>
+        </section>
+
+        <button class="btn primary" type="submit">
+          세금계산서 저장
+        </button>
+
+        <button
+          class="btn outline"
+          type="button"
+          style="margin-top:8px"
+          onclick="closeSheet()">
+          취소
+        </button>
+      </form>
+    `);
+  }
+
+  function v25FillInvoiceAmount(customerId) {
+    const customer = v25Customer(customerId);
+    const supplyInput = document.getElementById(
+      "v25InvoiceSupply"
+    );
+    const vatInput = document.getElementById(
+      "v25InvoiceVat"
+    );
+
+    if (!customer || !supplyInput || !vatInput) {
+      return;
+    }
+
+    const supply = Number(customer.baseFee || 0);
+    const vat = Math.floor(supply * 0.1);
+
+    supplyInput.value = supply.toLocaleString();
+    vatInput.value = vat.toLocaleString();
+
+    v25UpdateInvoiceTotal();
+  }
+
+  function v25UpdateInvoiceTotal() {
+    const supply = v25CleanNumber(
+      document.getElementById(
+        "v25InvoiceSupply"
+      )?.value
+    );
+
+    const vat = v25CleanNumber(
+      document.getElementById(
+        "v25InvoiceVat"
+      )?.value
+    );
+
+    const totalElement = document.getElementById(
+      "v25InvoiceTotal"
+    );
+
+    if (totalElement) {
+      totalElement.textContent = v25Money(
+        supply + vat
+      );
+    }
+  }
+
+  function v25SaveInvoice(event) {
+    event.preventDefault();
+
+    const form = new FormData(event.target);
+    const customerId = String(
+      form.get("customerId")
+    );
+    const customer = v25Customer(customerId);
+
+    if (!customer) {
+      return toast("거래처를 확인하세요");
+    }
+
+    const supply = v25CleanNumber(
+      form.get("supply")
+    );
+    const vat = v25CleanNumber(
+      form.get("vat")
+    );
+
+    const invoice = {
+      id: v25Id("TI"),
+      customerId,
+      customerName: customer.name,
+      billingMonth: String(
+        form.get("billingMonth")
+      ),
+      issueDate: String(form.get("issueDate")),
+      itemName: String(form.get("itemName")),
+      supply,
+      vat,
+      total: supply + vat,
+      memo: String(form.get("memo") || ""),
+      status: "작성",
+      electronicStatus: "API 연동 전",
+      createdAt: new Date().toISOString(),
+      createdBy: state.admin.manager
+    };
+
+    state.admin.taxInvoices.unshift(invoice);
+
+    saveState();
+    closeSheet();
+    go("billingCms", null, "invoice");
+
+    toast("세금계산서를 저장했습니다");
+  }
+
+  function v25OpenInvoiceActions(invoiceId) {
+    const invoice = state.admin.taxInvoices.find(
+      item => item.id === invoiceId
+    );
+
+    if (!invoice) {
+      return toast("세금계산서를 찾을 수 없습니다");
+    }
+
+    sheet(`
+      <h2>세금계산서 처리</h2>
+
+      <section class="card" style="box-shadow:none">
+        <div class="title">
+          ${v25Escape(invoice.customerName)}
+        </div>
+
+        <div class="sub">
+          ${v25Escape(invoice.billingMonth)}
+          청구분 · ${v25Money(invoice.total)}
+        </div>
+
+        <div class="kv">
+          <span>현재 상태</span>
+          <b>${v25Escape(invoice.status)}</b>
+        </div>
+
+        <div class="kv">
+          <span>전자발행</span>
+          <b>${v25Escape(invoice.electronicStatus)}</b>
+        </div>
+      </section>
+
+      <button
+        class="btn primary"
+        onclick="v25SetInvoiceStatus('${invoice.id}','발행 완료')">
+        내부 발행대장에 발행 완료 표시
+      </button>
+
+      <button
+        class="btn secondary"
+        style="margin-top:8px"
+        onclick="v25CreateWithdrawalFromInvoice('${invoice.id}')">
+        이 청구금액으로 CMS 출금 등록
+      </button>
+
+      <button
+        class="btn outline"
+        style="margin-top:8px"
+        onclick="v25PrintInvoice('${invoice.id}')">
+        세금계산서 인쇄·PDF
+      </button>
+
+      <button
+        class="btn danger"
+        style="margin-top:8px"
+        onclick="v25SetInvoiceStatus('${invoice.id}','발행 취소')">
+        발행 취소
+      </button>
+
+      <button
+        class="btn outline"
+        style="margin-top:8px"
+        onclick="closeSheet()">
+        닫기
+      </button>
+    `);
+  }
+
+  function v25SetInvoiceStatus(
+    invoiceId,
+    status
+  ) {
+    const invoice = state.admin.taxInvoices.find(
+      item => item.id === invoiceId
+    );
+
+    if (!invoice) {
+      return toast("세금계산서를 찾을 수 없습니다");
+    }
+
+    if (
+      status === "발행 완료" &&
+      !confirm(
+        "프로오피스 내부 발행대장에 발행 완료로 표시할까요?\n국세청 전자발행 전송은 아직 실행되지 않습니다."
+      )
+    ) {
+      return;
+    }
+
+    invoice.status = status;
+    invoice.updatedAt = new Date().toISOString();
+
+    saveState();
+    closeSheet();
+    go("billingCms", null, "invoice");
+
+    toast(`세금계산서 상태: ${status}`);
+  }
+
+  function v25CreateWithdrawalFromInvoice(
+    invoiceId
+  ) {
+    const invoice = state.admin.taxInvoices.find(
+      item => item.id === invoiceId
+    );
+
+    if (!invoice) {
+      return toast("세금계산서를 찾을 수 없습니다");
+    }
+
+    const existing = state.admin.cmsWithdrawals.find(
+      item =>
+        item.invoiceId === invoice.id &&
+        ![
+          "출금 취소",
+          "출금 실패"
+        ].includes(item.status)
+    );
+
+    if (existing) {
+      return toast(
+        "이 세금계산서의 CMS 출금 내역이 이미 있습니다"
+      );
+    }
+
+    const cms = state.admin.cmsCustomers.find(
+      item => item.customerId === invoice.customerId
+    );
+
+    if (!cms || cms.consentStatus !== "동의 완료") {
+      return toast(
+        "먼저 고객 CMS 정보에서 출금동의를 완료하세요"
+      );
+    }
+
+    const day = Math.min(
+      28,
+      Math.max(1, Number(cms.withdrawDay || 10))
+    );
+
+    let year = Number(
+      invoice.billingMonth.slice(0, 4)
+    );
+
+    let month = Number(
+      invoice.billingMonth.slice(5, 7)
+    ) + 1;
+
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+
+    const withdrawDate =
+      `${year}-${String(month).padStart(2, "0")}-` +
+      `${String(day).padStart(2, "0")}`;
+
+    state.admin.cmsWithdrawals.unshift({
+      id: v25Id("WD"),
+      invoiceId: invoice.id,
+      customerId: invoice.customerId,
+      customerName: invoice.customerName,
+      billingMonth: invoice.billingMonth,
+      withdrawDate,
+      amount: invoice.total,
+      status: "출금 예정",
+      attempt: 1,
+      failureReason: "",
+      providerStatus: "API 연동 전",
+      accountingJournalId: "",
+      createdAt: new Date().toISOString()
+    });
+
+    saveState();
+    closeSheet();
+    go("billingCms", null, "cms");
+
+    toast("CMS 출금 예정 내역을 등록했습니다");
+  }
+
+  function v25OpenCmsCustomerList() {
+    const customers = state.admin.customers;
+
+    sheet(`
+      <h2>고객 CMS 정보</h2>
+
+      ${
+        customers.map(customer => {
+          const cms = state.admin.cmsCustomers.find(
+            item => item.customerId === customer.id
+          );
+
+          return `
+            <article class="card" style="box-shadow:none">
+              <div class="row">
+                <div class="grow">
+                  <div class="title">
+                    ${v25Escape(customer.name)}
+                  </div>
+
+                  <div class="sub">
+                    ${
+                      cms?.bank
+                        ? v25Escape(cms.bank) +
+                          " · 계좌 끝 " +
+                          v25Escape(cms.accountLast4)
+                        : "CMS 정보 미등록"
+                    }
+                  </div>
+                </div>
+
+                <span class="badge ${
+                  cms?.consentStatus === "동의 완료"
+                    ? "green"
+                    : "gray"
+                }">
+                  ${v25Escape(
+                    cms?.consentStatus || "미등록"
+                  )}
+                </span>
+              </div>
+
+              <button
+                class="btn outline"
+                style="margin-top:10px"
+                onclick="v25OpenCmsCustomerForm('${customer.id}')">
+                CMS 정보 설정
+              </button>
+            </article>
+          `;
+        }).join("")
+      }
+
+      <button
+        class="btn outline"
+        onclick="closeSheet()">
+        닫기
+      </button>
+    `);
+  }
+
+  function v25OpenCmsCustomerForm(customerId) {
+    const customer = v25Customer(customerId);
+    const cms = state.admin.cmsCustomers.find(
+      item => item.customerId === customerId
+    );
+
+    if (!customer || !cms) {
+      return toast("고객 CMS 정보를 찾을 수 없습니다");
+    }
+
+    sheet(`
+      <h2>CMS 정보 설정</h2>
+
+      <p class="sub">
+        ${v25Escape(customer.name)}
+      </p>
+
+      <form onsubmit="v25SaveCmsCustomer(event)">
+        <input
+          type="hidden"
+          name="customerId"
+          value="${customer.id}"
+        >
+
+        <section class="card" style="box-shadow:none">
+          <label>CMS 사용</label>
+
+          <select name="enabled">
+            <option
+              value="true"
+              ${cms.enabled ? "selected" : ""}>
+              사용
+            </option>
+
+            <option
+              value="false"
+              ${!cms.enabled ? "selected" : ""}>
+              사용 안 함
+            </option>
+          </select>
+
+          <label>출금 은행</label>
+
+          <input
+            name="bank"
+            value="${v25Escape(cms.bank || "")}"
+            placeholder="예: 국민은행"
+          >
+
+          <label>계좌번호 마지막 4자리</label>
+
+          <input
+            name="accountLast4"
+            inputmode="numeric"
+            maxlength="4"
+            value="${v25Escape(
+              cms.accountLast4 || ""
+            )}"
+            placeholder="1234"
+          >
+
+          <label>예금주</label>
+
+          <input
+            name="holder"
+            value="${v25Escape(cms.holder || "")}"
+          >
+
+          <label>정기 출금일</label>
+
+          <select name="withdrawDay">
+            ${[5, 10, 15, 20, 25, 28]
+              .map(day => `
+                <option
+                  value="${day}"
+                  ${Number(cms.withdrawDay) === day
+                    ? "selected"
+                    : ""}>
+                  매월 ${day}일
+                </option>
+              `).join("")}
+          </select>
+
+          <label>출금 한도</label>
+
+          <input
+            name="limit"
+            inputmode="numeric"
+            value="${Number(
+              cms.limit || 0
+            ).toLocaleString()}"
+          >
+
+          <label>출금동의 상태</label>
+
+          <select name="consentStatus">
+            <option
+              value="미등록"
+              ${cms.consentStatus === "미등록"
+                ? "selected"
+                : ""}>
+              미등록
+            </option>
+
+            <option
+              value="동의 요청"
+              ${cms.consentStatus === "동의 요청"
+                ? "selected"
+                : ""}>
+              동의 요청
+            </option>
+
+            <option
+              value="동의 완료"
+              ${cms.consentStatus === "동의 완료"
+                ? "selected"
+                : ""}>
+              동의 완료
+            </option>
+
+            <option
+              value="동의 해지"
+              ${cms.consentStatus === "동의 해지"
+                ? "selected"
+                : ""}>
+              동의 해지
+            </option>
+          </select>
+
+          <label>동의일</label>
+
+          <input
+            name="consentDate"
+            type="date"
+            value="${v25Escape(
+              cms.consentDate || ""
+            )}"
+          >
+
+          <label>고객번호</label>
+
+          <input
+            name="customerNumber"
+            value="${v25Escape(
+              cms.customerNumber || customer.id
+            )}"
+          >
+        </section>
+
+        <div class="notice">
+          앱에는 전체 계좌번호를 저장하지 않고 마지막 4자리만
+          저장합니다. 실제 계좌정보와 출금동의 증빙은 계약한
+          CMS 업체의 보안 시스템에 등록해야 합니다.
+        </div>
+
+        <button class="btn primary" type="submit">
+          CMS 정보 저장
+        </button>
+
+        <button
+          class="btn outline"
+          type="button"
+          style="margin-top:8px"
+          onclick="v25OpenCmsCustomerList()">
+          취소
+        </button>
+      </form>
+    `);
+  }
+
+  function v25SaveCmsCustomer(event) {
+    event.preventDefault();
+
+    const form = new FormData(event.target);
+    const customerId = String(
+      form.get("customerId")
+    );
+
+    const cms = state.admin.cmsCustomers.find(
+      item => item.customerId === customerId
+    );
+
+    if (!cms) {
+      return toast("CMS 정보를 찾을 수 없습니다");
+    }
+
+    const accountLast4 = String(
+      form.get("accountLast4") || ""
+    ).replace(/\D/g, "").slice(-4);
+
+    Object.assign(cms, {
+      enabled: String(form.get("enabled")) === "true",
+      bank: String(form.get("bank") || ""),
+      accountLast4,
+      holder: String(form.get("holder") || ""),
+      withdrawDay: Number(
+        form.get("withdrawDay") || 10
+      ),
+      limit: v25CleanNumber(form.get("limit")),
+      consentStatus: String(
+        form.get("consentStatus") || "미등록"
+      ),
+      consentDate: String(
+        form.get("consentDate") || ""
+      ),
+      customerNumber: String(
+        form.get("customerNumber") || ""
+      ),
+      lastResult: "API 연동 전",
+      updatedAt: new Date().toISOString()
+    });
+
+    saveState();
+    v25OpenCmsCustomerList();
+
+    toast("고객 CMS 정보를 저장했습니다");
+  }
+
+  function v25OpenWithdrawalForm() {
+    const availableCustomers =
+      state.admin.customers.filter(customer => {
+        const cms = state.admin.cmsCustomers.find(
+          item => item.customerId === customer.id
+        );
+
+        return (
+          cms &&
+          cms.enabled &&
+          cms.consentStatus === "동의 완료"
+        );
+      });
+
+    if (!availableCustomers.length) {
+      return toast(
+        "CMS 사용 및 출금동의 완료 고객이 없습니다"
+      );
+    }
+
+    sheet(`
+      <h2>CMS 출금 예정 등록</h2>
+
+      <form onsubmit="v25SaveWithdrawal(event)">
+        <section class="card" style="box-shadow:none">
+          <label>거래처</label>
+
+          <select name="customerId" required>
+            ${availableCustomers.map(customer => `
+              <option value="${customer.id}">
+                ${v25Escape(customer.name)}
+              </option>
+            `).join("")}
+          </select>
+
+          <label>청구 월</label>
+
+          <input
+            name="billingMonth"
+            type="month"
+            value="${v25Month()}"
+            required
+          >
+
+          <label>출금 예정일</label>
+
+          <input
+            name="withdrawDate"
+            type="date"
+            value="${v25Today()}"
+            required
+          >
+
+          <label>출금금액</label>
+
+          <input
+            name="amount"
+            inputmode="numeric"
+            required
+          >
+
+          <label>메모</label>
+
+          <textarea
+            name="memo"
+            placeholder="출금 관련 메모"></textarea>
+        </section>
+
+        <button class="btn primary" type="submit">
+          출금 예정 등록
+        </button>
+
+        <button
+          class="btn outline"
+          type="button"
+          style="margin-top:8px"
+          onclick="closeSheet()">
+          취소
+        </button>
+      </form>
+    `);
+  }
+
+  function v25SaveWithdrawal(event) {
+    event.preventDefault();
+
+    const form = new FormData(event.target);
+    const customerId = String(
+      form.get("customerId")
+    );
+    const customer = v25Customer(customerId);
+    const cms = state.admin.cmsCustomers.find(
+      item => item.customerId === customerId
+    );
+
+    if (
+      !customer ||
+      !cms ||
+      cms.consentStatus !== "동의 완료"
+    ) {
+      return toast("CMS 출금동의를 확인하세요");
+    }
+
+    const amount = v25CleanNumber(
+      form.get("amount")
+    );
+
+    if (amount <= 0) {
+      return toast("출금금액을 입력하세요");
+    }
+
+    if (
+      Number(cms.limit || 0) > 0 &&
+      amount > Number(cms.limit)
+    ) {
+      return toast("등록된 CMS 출금 한도를 초과했습니다");
+    }
+
+    state.admin.cmsWithdrawals.unshift({
+      id: v25Id("WD"),
+      invoiceId: "",
+      customerId,
+      customerName: customer.name,
+      billingMonth: String(
+        form.get("billingMonth")
+      ),
+      withdrawDate: String(
+        form.get("withdrawDate")
+      ),
+      amount,
+      memo: String(form.get("memo") || ""),
+      status: "출금 예정",
+      attempt: 1,
+      failureReason: "",
+      providerStatus: "API 연동 전",
+      accountingJournalId: "",
+      createdAt: new Date().toISOString()
+    });
+
+    saveState();
+    closeSheet();
+    go("billingCms", null, "cms");
+
+    toast("CMS 출금 예정 내역을 등록했습니다");
+  }
+
+  function v25OpenWithdrawalActions(
+    withdrawalId
+  ) {
+    const item = state.admin.cmsWithdrawals.find(
+      withdrawal => withdrawal.id === withdrawalId
+    );
+
+    if (!item) {
+      return toast("CMS 출금 내역을 찾을 수 없습니다");
+    }
+
+    sheet(`
+      <h2>CMS 출금 결과 처리</h2>
+
+      <section class="card" style="box-shadow:none">
+        <div class="title">
+          ${v25Escape(item.customerName)}
+        </div>
+
+        <div class="sub">
+          ${v25Escape(item.withdrawDate)} ·
+          ${v25Money(item.amount)}
+        </div>
+
+        <div class="kv">
+          <span>현재 상태</span>
+          <b>${v25Escape(item.status)}</b>
+        </div>
+
+        <div class="kv">
+          <span>시도 횟수</span>
+          <b>${Number(item.attempt || 1)}회</b>
+        </div>
+
+        <div class="kv">
+          <span>CMS 연동</span>
+          <b>${v25Escape(item.providerStatus)}</b>
+        </div>
+      </section>
+
+      <button
+        class="btn primary"
+        onclick="v25MarkWithdrawalSuccess('${item.id}')">
+        출금 성공 처리
+      </button>
+
+      <button
+        class="btn danger"
+        style="margin-top:8px"
+        onclick="v25OpenWithdrawalFailure('${item.id}')">
+        출금 실패 처리
+      </button>
+
+      <button
+        class="btn secondary"
+        style="margin-top:8px"
+        onclick="v25RetryWithdrawal('${item.id}')">
+        재출금 예정 등록
+      </button>
+
+      <button
+        class="btn outline"
+        style="margin-top:8px"
+        onclick="v25SetWithdrawalStatus('${item.id}','출금 취소')">
+        출금 취소
+      </button>
+
+      <button
+        class="btn outline"
+        style="margin-top:8px"
+        onclick="closeSheet()">
+        닫기
+      </button>
+    `);
+  }
+
+  function v25MarkWithdrawalSuccess(
+    withdrawalId
+  ) {
+    const item = state.admin.cmsWithdrawals.find(
+      withdrawal => withdrawal.id === withdrawalId
+    );
+
+    if (!item) {
+      return toast("출금 내역을 찾을 수 없습니다");
+    }
+
+    if (item.status === "출금 성공") {
+      return toast("이미 출금 성공 처리된 내역입니다");
+    }
+
+    if (
+      !confirm(
+        `${item.customerName} ${v25Money(item.amount)}을 출금 성공 처리할까요?\n보통예금 / 외상매출금 분개가 자동 생성됩니다.`
+      )
+    ) {
+      return;
+    }
+
+    const journalSource = `CMS-${item.id}`;
+
+    const alreadyJournaled =
+      state.admin.journal.some(
+        journal => journal.source === journalSource
+      );
+
+    if (!alreadyJournaled) {
+      const journal = {
+        id: v25Id("J"),
+        date: item.withdrawDate || v25Today(),
+        memo:
+          `CMS 출금 수납 · ${item.customerName}` +
+          (
+            item.billingMonth
+              ? ` · ${item.billingMonth} 청구분`
+              : ""
+          ),
+        party: item.customerName,
+        source: journalSource,
+        importType: "cms",
+        lines: [
+          ["1010", Number(item.amount), 0],
+          ["1020", 0, Number(item.amount)]
+        ]
+      };
+
+      state.admin.journal.push(journal);
+      item.accountingJournalId = journal.id;
+    }
+
+    item.status = "출금 성공";
+    item.failureReason = "";
+    item.processedAt = new Date().toISOString();
+    item.providerStatus = "수동 결과 반영";
+
+    if (item.invoiceId) {
+      const invoice = state.admin.taxInvoices.find(
+        invoiceItem =>
+          invoiceItem.id === item.invoiceId
+      );
+
+      if (invoice) {
+        invoice.status = "수납 완료";
+        invoice.paidAt = item.withdrawDate;
+      }
+    }
+
+    const cms = state.admin.cmsCustomers.find(
+      cmsItem =>
+        cmsItem.customerId === item.customerId
+    );
+
+    if (cms) {
+      cms.lastResult =
+        `${item.withdrawDate} 출금 성공 ` +
+        `${v25Money(item.amount)}`;
+    }
+
+    saveState();
+    closeSheet();
+    go("billingCms", null, "cms");
+
+    toast("출금 성공과 회계 분개를 반영했습니다");
+  }
+
+  function v25OpenWithdrawalFailure(
+    withdrawalId
+  ) {
+    const item = state.admin.cmsWithdrawals.find(
+      withdrawal => withdrawal.id === withdrawalId
+    );
+
+    if (!item) {
+      return toast("출금 내역을 찾을 수 없습니다");
+    }
+
+    sheet(`
+      <h2>출금 실패 처리</h2>
+
+      <form onsubmit="v25SaveWithdrawalFailure(event)">
+        <input
+          type="hidden"
+          name="withdrawalId"
+          value="${item.id}"
+        >
+
+        <section class="card" style="box-shadow:none">
+          <div class="title">
+            ${v25Escape(item.customerName)}
+          </div>
+
+          <div class="sub">
+            ${v25Money(item.amount)}
+          </div>
+
+          <label>실패 사유</label>
+
+          <select name="failureReason" required>
+            <option value="잔액 부족">잔액 부족</option>
+            <option value="계좌 오류">계좌 오류</option>
+            <option value="출금동의 없음">출금동의 없음</option>
+            <option value="한도 초과">한도 초과</option>
+            <option value="해지 계좌">해지 계좌</option>
+            <option value="고객 요청">고객 요청</option>
+            <option value="기타">기타</option>
+          </select>
+        </section>
+
+        <button class="btn danger" type="submit">
+          출금 실패 저장
+        </button>
+
+        <button
+          class="btn outline"
+          type="button"
+          style="margin-top:8px"
+          onclick="closeSheet()">
+          취소
+        </button>
+      </form>
+    `);
+  }
+
+  function v25SaveWithdrawalFailure(event) {
+    event.preventDefault();
+
+    const form = new FormData(event.target);
+    const withdrawalId = String(
+      form.get("withdrawalId")
+    );
+
+    const item = state.admin.cmsWithdrawals.find(
+      withdrawal => withdrawal.id === withdrawalId
+    );
+
+    if (!item) {
+      return toast("출금 내역을 찾을 수 없습니다");
+    }
+
+    item.status = "출금 실패";
+    item.failureReason = String(
+      form.get("failureReason")
+    );
+    item.processedAt = new Date().toISOString();
+    item.providerStatus = "수동 결과 반영";
+
+    const cms = state.admin.cmsCustomers.find(
+      cmsItem =>
+        cmsItem.customerId === item.customerId
+    );
+
+    if (cms) {
+      cms.lastResult =
+        `${item.withdrawDate} 출금 실패 · ` +
+        item.failureReason;
+    }
+
+    saveState();
+    closeSheet();
+    go("billingCms", null, "cms");
+
+    toast("출금 실패 내역을 저장했습니다");
+  }
+
+  function v25RetryWithdrawal(withdrawalId) {
+    const original = state.admin.cmsWithdrawals.find(
+      item => item.id === withdrawalId
+    );
+
+    if (!original) {
+      return toast("출금 내역을 찾을 수 없습니다");
+    }
+
+    const date = new Date(
+      `${original.withdrawDate || v25Today()}T12:00:00`
+    );
+
+    date.setDate(date.getDate() + 3);
+
+    const retryDate = [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, "0"),
+      String(date.getDate()).padStart(2, "0")
+    ].join("-");
+
+    state.admin.cmsWithdrawals.unshift({
+      ...original,
+      id: v25Id("WD"),
+      withdrawDate: retryDate,
+      status: "재출금 예정",
+      attempt: Number(original.attempt || 1) + 1,
+      failureReason: "",
+      accountingJournalId: "",
+      providerStatus: "API 연동 전",
+      createdAt: new Date().toISOString(),
+      parentWithdrawalId: original.id
+    });
+
+    saveState();
+    closeSheet();
+    go("billingCms", null, "cms");
+
+    toast(`${retryDate} 재출금 예정으로 등록했습니다`);
+  }
+
+  function v25SetWithdrawalStatus(
+    withdrawalId,
+    status
+  ) {
+    const item = state.admin.cmsWithdrawals.find(
+      withdrawal => withdrawal.id === withdrawalId
+    );
+
+    if (!item) {
+      return toast("출금 내역을 찾을 수 없습니다");
+    }
+
+    if (item.status === "출금 성공") {
+      return toast(
+        "출금 성공 내역은 회계 분개를 확인한 후 취소해야 합니다"
+      );
+    }
+
+    item.status = status;
+    item.updatedAt = new Date().toISOString();
+
+    saveState();
+    closeSheet();
+    go("billingCms", null, "cms");
+
+    toast(`CMS 상태: ${status}`);
+  }
+
+  function v25PrintInvoice(invoiceId) {
+    const invoice = state.admin.taxInvoices.find(
+      item => item.id === invoiceId
+    );
+
+    if (!invoice) {
+      return toast("세금계산서를 찾을 수 없습니다");
+    }
+
+    const customer = v25Customer(
+      invoice.customerId
+    );
+
+    const printHtml = `<!doctype html>
+      <html lang="ko">
+      <head>
+        <meta charset="utf-8">
+        <title>세금계산서 출력본</title>
+
+        <style>
+          @page {
+            size: A4 portrait;
+            margin: 14mm;
+          }
+
+          * {
+            box-sizing: border-box;
+          }
+
+          body {
+            margin: 0;
+            color: #172033;
+            font-family: Arial, "Noto Sans KR", sans-serif;
+          }
+
+          h1 {
+            text-align: center;
+            font-size: 27px;
+            letter-spacing: 6px;
+            margin: 0 0 20px;
+          }
+
+          .notice {
+            border: 1px solid #d49d33;
+            background: #fff8e8;
+            color: #7a4d00;
+            padding: 10px;
+            margin-bottom: 14px;
+            font-size: 11px;
+          }
+
+          table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+          }
+
+          th,
+          td {
+            border: 1px solid #9ca7b8;
+            padding: 8px;
+            text-align: left;
+          }
+
+          th {
+            background: #eef3fb;
+            width: 120px;
+          }
+
+          .money {
+            text-align: right;
+          }
+
+          .total {
+            font-weight: 700;
+            font-size: 15px;
+          }
+
+          .footer {
+            margin-top: 18px;
+            color: #6b7280;
+            font-size: 10px;
+          }
+        </style>
+      </head>
+
+      <body>
+        <h1>세금계산서</h1>
+
+        <div class="notice">
+          이 문서는 프로오피스 내부 발행대장 및 거래명세 확인용
+          출력본입니다. 국세청 전자세금계산서 전송 여부는 별도로
+          확인해야 합니다.
+        </div>
+
+        <table>
+          <tr>
+            <th>공급자</th>
+            <td>${v25Escape(
+              state.admin.company || "프로오피스"
+            )}</td>
+            <th>작성일</th>
+            <td>${v25Escape(invoice.issueDate)}</td>
+          </tr>
+
+          <tr>
+            <th>공급받는 자</th>
+            <td>${v25Escape(
+              customer
+                ? customer.name
+                : invoice.customerName
+            )}</td>
+            <th>담당자</th>
+            <td>${v25Escape(customer?.contact || "")}</td>
+          </tr>
+
+          <tr>
+            <th>주소</th>
+            <td colspan="3">
+              ${v25Escape(customer?.address || "")}
+            </td>
+          </tr>
+
+          <tr>
+            <th>청구 월</th>
+            <td>${v25Escape(invoice.billingMonth)}</td>
+            <th>상태</th>
+            <td>${v25Escape(invoice.status)}</td>
+          </tr>
+
+          <tr>
+            <th>품목</th>
+            <td colspan="3">
+              ${v25Escape(invoice.itemName)}
+            </td>
+          </tr>
+
+          <tr>
+            <th>공급가액</th>
+            <td class="money">
+              ${v25Money(invoice.supply)}
+            </td>
+            <th>부가세</th>
+            <td class="money">
+              ${v25Money(invoice.vat)}
+            </td>
+          </tr>
+
+          <tr>
+            <th>합계금액</th>
+            <td
+              class="money total"
+              colspan="3">
+              ${v25Money(invoice.total)}
+            </td>
+          </tr>
+
+          <tr>
+            <th>비고</th>
+            <td colspan="3">
+              ${v25Escape(invoice.memo || "")}
+            </td>
+          </tr>
+        </table>
+
+        <div class="footer">
+          프로오피스 · 출력일시:
+          ${v25Escape(
+            new Date().toLocaleString("ko-KR")
+          )}
+        </div>
+
+        <script>
+          window.onload = function () {
+            setTimeout(function () {
+              window.print();
+            }, 300);
+          };
+        <\/script>
+      </body>
+      </html>`;
+
+    const printWindow = window.open("", "_blank");
+
+    if (!printWindow) {
+      return toast(
+        "인쇄 창을 열 수 없습니다. 팝업을 허용하세요"
+      );
+    }
+
+    printWindow.document.open();
+    printWindow.document.write(printHtml);
+    printWindow.document.close();
+  }
+
+  /*
+    관리자 경로 확장
+  */
+  const v25PreviousAdminRoute = adminRoute;
+
+  adminRoute = function () {
+    if (state.route === "workLogs") {
+      return v25WorkLogRoute();
+    }
+
+    if (state.route === "billingCms") {
+      return v25BillingCmsScreen();
+    }
+
+    return v25PreviousAdminRoute();
+  };
+
+  /*
+    기사 경로 확장
+  */
+  const v25PreviousTechRoute = techRoute;
+
+  techRoute = function () {
+    if (state.route === "workLogs") {
+      return v25WorkLogRoute();
+    }
+
+    return v25PreviousTechRoute();
+  };
+
+  /*
+    고객이 주소를 직접 조작해 업무일지 경로로 들어오는 경우 차단
+  */
+  const v25PreviousCustomerRoute = customerRoute;
+
+  customerRoute = function () {
+    if (
+      state.route === "workLogs" ||
+      state.route === "billingCms"
+    ) {
+      state.route = "home";
+      state.selectedId = null;
+      state.sub = null;
+
+      setTimeout(() => {
+        toast(
+          "이 메뉴는 고객 계정에서 볼 수 없습니다"
+        );
+      }, 100);
+
+      return customerHome();
+    }
+
+    return v25PreviousCustomerRoute();
+  };
+
+  /*
+    관리자 대시보드에 메뉴 추가
+  */
+  const v25PreviousAdminDashboard =
+    adminDashboard;
+
+  adminDashboard = function () {
+    let html = v25PreviousAdminDashboard();
+
+    const cards = `
+      <button
+        class="menu-card"
+        onclick="go('billingCms',null,'invoice')">
+        <div class="ic">₩</div>
+        <b>세금계산서·CMS</b>
+        <span>발행대장·자동출금·수납관리</span>
+      </button>
+
+      <button
+        class="menu-card"
+        onclick="go('workLogs')">
+        <div class="ic">▤</div>
+        <b>업무일지</b>
+        <span>기사 업무·검침사진·인쇄</span>
+      </button>
+    `;
+
+    if (
+      html.includes(
+        '<div class="menu-grid">'
+      )
+    ) {
+      html = html.replace(
+        '<div class="menu-grid">',
+        '<div class="menu-grid">' + cards
+      );
+    } else {
+      html = html.replace(
+        "</main>",
+        `<section class="screen">
+          <div class="menu-grid">
+            ${cards}
+          </div>
+        </section></main>`
+      );
+    }
+
+    return html;
+  };
+
+  /*
+    기사 홈에 업무일지 목록 추가
+  */
+  const v25PreviousTechHome = techHome;
+
+  techHome = function () {
+    let html = v25PreviousTechHome();
+
+    const card = `
+      <section
+        class="card tap"
+        onclick="go('workLogs')">
+        <div class="row">
+          <div class="grow">
+            <div class="title">
+              내 업무일지
+            </div>
+
+            <div class="sub">
+              업무일지 작성, 사용매수 사진 확인,
+              인쇄 및 PDF 저장
+            </div>
+          </div>
+
+          <span style="
+            font-size:24px;
+            color:var(--brand)
+          ">›</span>
+        </div>
+      </section>
+    `;
+
+    return html.replace(
+      "</main>",
+      card + "</main>"
+    );
+  };
+
+  /*
+    설정 화면 버전과 관리자 메뉴 추가
+  */
+  const v25PreviousSettingsScreen =
+    settingsScreen;
+
+  settingsScreen = function () {
+    let html = v25PreviousSettingsScreen();
+
+    html = html.replace(
+      /<div class="kv"><span>앱 버전<\/span><b>[^<]+<\/b><\/div>/,
+      `<div class="kv">
+        <span>앱 버전</span>
+        <b>${PROOFFICE_V25}</b>
+      </div>`
+    );
+
+    if (state.role === "admin") {
+      const module = `
+        <section class="card">
+          <div class="title">
+            회계담당자 업무
+          </div>
+
+          <div class="sub">
+            세금계산서 발행대장, CMS 출금 예정,
+            수납 결과와 회계 분개를 관리합니다.
+          </div>
+
+          <button
+            class="btn primary"
+            style="margin-top:12px"
+            onclick="go('billingCms',null,'invoice')">
+            세금계산서·CMS 관리
+          </button>
+
+          <button
+            class="btn secondary"
+            style="margin-top:8px"
+            onclick="go('workLogs')">
+            전체 업무일지
+          </button>
+        </section>
+      `;
+
+      html = html.replace(
+        "</main>",
+        module + "</main>"
+      );
+    }
+
+    if (state.role === "tech") {
+      const module = `
+        <section class="card">
+          <div class="title">
+            기사 업무일지
+          </div>
+
+          <div class="sub">
+            내 업무일지를 확인하고 사진이 포함된
+            문서를 인쇄하거나 PDF로 저장합니다.
+          </div>
+
+          <button
+            class="btn primary"
+            style="margin-top:12px"
+            onclick="go('workLogs')">
+            내 업무일지 목록
+          </button>
+        </section>
+      `;
+
+      html = html.replace(
+        "</main>",
+        module + "</main>"
+      );
+    }
+
+    return html;
+  };
+
+  window.v25OpenWorkLogDetail =
+    v25OpenWorkLogDetail;
+
+  window.v25ShowWorkLogPhoto =
+    v25ShowWorkLogPhoto;
+
+  window.v25PrintWorkLog =
+    v25PrintWorkLog;
+
+  window.v25OpenInvoiceForm =
+    v25OpenInvoiceForm;
+
+  window.v25FillInvoiceAmount =
+    v25FillInvoiceAmount;
+
+  window.v25UpdateInvoiceTotal =
+    v25UpdateInvoiceTotal;
+
+  window.v25SaveInvoice =
+    v25SaveInvoice;
+
+  window.v25OpenInvoiceActions =
+    v25OpenInvoiceActions;
+
+  window.v25SetInvoiceStatus =
+    v25SetInvoiceStatus;
+
+  window.v25CreateWithdrawalFromInvoice =
+    v25CreateWithdrawalFromInvoice;
+
+  window.v25OpenCmsCustomerList =
+    v25OpenCmsCustomerList;
+
+  window.v25OpenCmsCustomerForm =
+    v25OpenCmsCustomerForm;
+
+  window.v25SaveCmsCustomer =
+    v25SaveCmsCustomer;
+
+  window.v25OpenWithdrawalForm =
+    v25OpenWithdrawalForm;
+
+  window.v25SaveWithdrawal =
+    v25SaveWithdrawal;
+
+  window.v25OpenWithdrawalActions =
+    v25OpenWithdrawalActions;
+
+  window.v25MarkWithdrawalSuccess =
+    v25MarkWithdrawalSuccess;
+
+  window.v25OpenWithdrawalFailure =
+    v25OpenWithdrawalFailure;
+
+  window.v25SaveWithdrawalFailure =
+    v25SaveWithdrawalFailure;
+
+  window.v25RetryWithdrawal =
+    v25RetryWithdrawal;
+
+  window.v25SetWithdrawalStatus =
+    v25SetWithdrawalStatus;
+
+  window.v25PrintInvoice =
+    v25PrintInvoice;
+
+  v25EnsureData();
+  render();
+
+  console.log(
+    "프로오피스 권한·업무일지·세금계산서·CMS 모듈",
+    PROOFFICE_V25
+  );
+})();
+  </script>
 </body>
 </html>
