@@ -1216,5 +1216,1173 @@
   console.log("Count 추가 모듈", IMPORT_VERSION);
 })();
            </script>
+  <script>
+/* Count 통합 데모 v2.3.0
+   기간별 사용량·청구금액·서비스 이력·업무일지·CSV·인쇄/PDF */
+(function () {
+  "use strict";
+
+  const REPORT_VERSION = "2.3.0";
+  let reportFilter = {
+    customerId: "",
+    deviceId: "",
+    from: "2026-09",
+    to: "2026-11"
+  };
+
+  function ensureReportData() {
+    state.admin.usageHistory = state.admin.usageHistory || [];
+
+    if (!state.admin.usageHistory.length) {
+      const samples = {
+        "DV-1": [
+          ["2026-09", 4200, 680, 123570],
+          ["2026-10", 4550, 720, 124960],
+          ["2026-11", 5100, 700, 128450]
+        ],
+        "DV-2": [
+          ["2026-09", 2600, 0, 85210],
+          ["2026-10", 2800, 0, 87450],
+          ["2026-11", 3150, 0, 89320]
+        ],
+        "DV-3": [
+          ["2026-09", 2100, 0, 50110],
+          ["2026-10", 2350, 0, 52190],
+          ["2026-11", 2700, 0, 54210]
+        ],
+        "DV-4": [
+          ["2026-09", 5800, 920, 201330],
+          ["2026-10", 6100, 980, 205740],
+          ["2026-11", 6500, 1050, 210902]
+        ],
+        "DV-5": [
+          ["2026-09", 1800, 410, 29210],
+          ["2026-10", 2050, 440, 31080],
+          ["2026-11", 2300, 480, 33190]
+        ]
+      };
+
+      Object.entries(samples).forEach(([deviceId, rows]) => {
+        rows.forEach(([month, mono, color, totalCounter]) => {
+          state.admin.usageHistory.push({
+            id: nextId("U"),
+            deviceId,
+            month,
+            mono,
+            color,
+            totalCounter,
+            source: "샘플 검침"
+          });
+        });
+      });
+    }
+
+    state.admin.workLogs = state.admin.workLogs || [];
+
+    if (!state.admin.workLogs.length) {
+      state.admin.assignments.forEach(job => {
+        state.admin.workLogs.push({
+          id: nextId("WL"),
+          date: job.date,
+          technician: job.technician,
+          customerId: job.customerId,
+          deviceId: job.deviceId,
+          jobId: job.id,
+          title: job.symptom,
+          action: job.status === "완료"
+            ? "장비 점검, 소모품 상태 확인 및 테스트 출력"
+            : "방문 및 점검 예정",
+          status: job.status,
+          minutes: job.status === "완료" ? 60 : 0
+        });
+      });
+    }
+
+    saveState();
+  }
+
+  function monthLabel(month) {
+    const parts = String(month).split("-");
+    return `${parts[0]}년 ${Number(parts[1])}월`;
+  }
+
+  function devicesForCustomer(customerId) {
+    return state.admin.devices.filter(d => d.customerId === customerId);
+  }
+
+  function getCustomer(customerId) {
+    return state.admin.customers.find(c => c.id === customerId);
+  }
+
+  function getDevice(deviceId) {
+    return state.admin.devices.find(d => d.id === deviceId);
+  }
+
+  function deviceCharge(record) {
+    const device = getDevice(record.deviceId);
+    if (!device) return {
+      base: 0, monoCharge: 0, colorCharge: 0,
+      supply: 0, vat: 0, total: 0,
+      monoIncluded: 0, colorIncluded: 0
+    };
+
+    const customer = getCustomer(device.customerId);
+    if (!customer) return {
+      base: 0, monoCharge: 0, colorCharge: 0,
+      supply: 0, vat: 0, total: 0,
+      monoIncluded: 0, colorIncluded: 0
+    };
+
+    const count = Math.max(1, devicesForCustomer(customer.id).length);
+    const base = Math.round(customer.baseFee / count);
+    const monoIncluded = Math.floor(customer.monoIncluded / count);
+    const colorIncluded = Math.floor(customer.colorIncluded / count);
+    const monoExcess = Math.max(0, Number(record.mono) - monoIncluded);
+    const colorExcess = Math.max(0, Number(record.color) - colorIncluded);
+    const monoCharge = monoExcess * customer.monoRate;
+    const colorCharge = colorExcess * customer.colorRate;
+    const supply = base + monoCharge + colorCharge;
+    const vat = Math.floor(supply / 10);
+
+    return {
+      base,
+      monoIncluded,
+      colorIncluded,
+      monoExcess,
+      colorExcess,
+      monoCharge,
+      colorCharge,
+      supply,
+      vat,
+      total: supply + vat
+    };
+  }
+
+  function filteredUsage(customerId, deviceId, from, to) {
+    return state.admin.usageHistory
+      .filter(record => {
+        const device = getDevice(record.deviceId);
+        if (!device) return false;
+        if (customerId && device.customerId !== customerId) return false;
+        if (deviceId && record.deviceId !== deviceId) return false;
+        if (from && record.month < from) return false;
+        if (to && record.month > to) return false;
+        return true;
+      })
+      .sort((a, b) =>
+        String(a.month).localeCompare(String(b.month)) ||
+        String(a.deviceId).localeCompare(String(b.deviceId))
+      );
+  }
+
+  function filteredService(customerId, deviceId, from, to) {
+    const startDate = from ? `${from}-01` : "";
+    const endDate = to ? `${to}-31` : "";
+
+    return state.admin.assignments
+      .filter(job => {
+        if (customerId && job.customerId !== customerId) return false;
+        if (deviceId && job.deviceId !== deviceId) return false;
+        if (startDate && job.date < startDate) return false;
+        if (endDate && job.date > endDate) return false;
+        return true;
+      })
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  }
+
+  function filteredWorkLogs(customerId, deviceId, from, to) {
+    const startDate = from ? `${from}-01` : "";
+    const endDate = to ? `${to}-31` : "";
+
+    return state.admin.workLogs
+      .filter(log => {
+        if (customerId && log.customerId !== customerId) return false;
+        if (deviceId && log.deviceId !== deviceId) return false;
+        if (startDate && log.date < startDate) return false;
+        if (endDate && log.date > endDate) return false;
+        return true;
+      })
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  }
+
+  function setReportFilter(field, value) {
+    reportFilter[field] = value;
+
+    if (field === "customerId") {
+      reportFilter.deviceId = "";
+    }
+
+    render();
+  }
+
+  function reportCustomerOptions(customerId, customerOnly) {
+    if (customerOnly) {
+      const customer = getCustomer(customerId);
+      return `<option value="${customer.id}">${esc(customer.name)}</option>`;
+    }
+
+    return `<option value="">전체 거래처</option>` +
+      state.admin.customers.map(customer =>
+        `<option value="${customer.id}" ${customer.id === customerId ? "selected" : ""}>
+          ${esc(customer.name)}
+        </option>`
+      ).join("");
+  }
+
+  function reportDeviceOptions(customerId, deviceId) {
+    const devices = customerId
+      ? devicesForCustomer(customerId)
+      : state.admin.devices;
+
+    return `<option value="">전체 장비</option>` +
+      devices.map(device => {
+        const customer = getCustomer(device.customerId);
+        return `<option value="${device.id}" ${device.id === deviceId ? "selected" : ""}>
+          ${esc(device.model)} · ${esc(device.serial)}
+          ${customerId ? "" : " · " + esc(customer ? customer.name : "")}
+        </option>`;
+      }).join("");
+  }
+
+  function reportFilterCard(customerOnly) {
+    const customerId = customerOnly
+      ? state.customer.id
+      : reportFilter.customerId;
+
+    if (customerOnly && reportFilter.customerId !== customerId) {
+      reportFilter.customerId = customerId;
+      reportFilter.deviceId = "";
+    }
+
+    return `<section class="card">
+      <div class="title">조회 조건</div>
+
+      <label>거래처</label>
+      <select
+        ${customerOnly ? "disabled" : ""}
+        onchange="setReportFilter('customerId',this.value)">
+        ${reportCustomerOptions(customerId, customerOnly)}
+      </select>
+
+      <label>장비</label>
+      <select onchange="setReportFilter('deviceId',this.value)">
+        ${reportDeviceOptions(customerId, reportFilter.deviceId)}
+      </select>
+
+      <div class="grid2">
+        <div>
+          <label>시작 월</label>
+          <input
+            type="month"
+            value="${esc(reportFilter.from)}"
+            onchange="setReportFilter('from',this.value)">
+        </div>
+        <div>
+          <label>종료 월</label>
+          <input
+            type="month"
+            value="${esc(reportFilter.to)}"
+            onchange="setReportFilter('to',this.value)">
+        </div>
+      </div>
+    </section>`;
+  }
+
+  function usageSummary(records) {
+    return records.reduce((result, record) => {
+      const charge = deviceCharge(record);
+      result.mono += Number(record.mono || 0);
+      result.color += Number(record.color || 0);
+      result.supply += charge.supply;
+      result.vat += charge.vat;
+      result.total += charge.total;
+      return result;
+    }, {
+      mono: 0,
+      color: 0,
+      supply: 0,
+      vat: 0,
+      total: 0
+    });
+  }
+
+  function reportUsageTable(records) {
+    if (!records.length) {
+      return `<div class="empty">조회 기간의 사용량이 없습니다.</div>`;
+    }
+
+    return `<div class="card tbl">
+      <table>
+        <tr>
+          <th>월</th>
+          <th>거래처·장비</th>
+          <th class="num">흑백</th>
+          <th class="num">컬러</th>
+          <th class="num">공급가</th>
+          <th class="num">부가세</th>
+          <th class="num">청구액</th>
+        </tr>
+        ${records.map(record => {
+          const device = getDevice(record.deviceId);
+          const customer = device ? getCustomer(device.customerId) : null;
+          const charge = deviceCharge(record);
+
+          return `<tr>
+            <td>${esc(record.month.slice(2))}</td>
+            <td>
+              ${esc(customer ? customer.name : "-")}<br>
+              <small>${esc(device ? device.model : "-")}<br>${esc(device ? device.serial : "")}</small>
+            </td>
+            <td class="num">${num(record.mono)}</td>
+            <td class="num">${num(record.color)}</td>
+            <td class="num">${num(charge.supply)}</td>
+            <td class="num">${num(charge.vat)}</td>
+            <td class="num"><b>${num(charge.total)}</b></td>
+          </tr>`;
+        }).join("")}
+      </table>
+    </div>`;
+  }
+
+  function reportServiceTable(rows) {
+    if (!rows.length) {
+      return `<div class="empty">조회 기간의 서비스 이력이 없습니다.</div>`;
+    }
+
+    return rows.map(job => {
+      const customer = getCustomer(job.customerId);
+      const device = getDevice(job.deviceId);
+      const techJob = state.technician.jobs.find(t => t.id === job.id);
+      const report = techJob && techJob.report;
+
+      return `<article class="card">
+        <div class="row">
+          <div class="grow">
+            <div class="title">${esc(job.date)} · ${esc(customer ? customer.name : "")}</div>
+            <div class="sub">
+              ${esc(device ? device.model : "")} · ${esc(device ? device.serial : "")}<br>
+              ${esc(job.symptom)}
+            </div>
+          </div>
+          <span class="badge ${job.status === "완료" ? "green" : "blue"}">
+            ${esc(job.status)}
+          </span>
+        </div>
+        <div class="line"></div>
+        <div class="kv"><span>담당 기사</span><b>${esc(job.technician)}</b></div>
+        <div class="kv"><span>처리 내용</span><b>${esc(report ? report.action : "처리 내용 미등록")}</b></div>
+        <div class="kv"><span>사용 부품</span><b>${
+          report && report.parts && report.parts.length
+            ? report.parts.map(part => `${esc(part.name)} ${num(part.qty)}개`).join(", ")
+            : "없음 또는 미등록"
+        }</b></div>
+      </article>`;
+    }).join("");
+  }
+
+  function reportWorkLogTable(rows) {
+    if (!rows.length) {
+      return `<div class="empty">조회 기간의 업무일지가 없습니다.</div>`;
+    }
+
+    return `<div class="card tbl">
+      <table>
+        <tr>
+          <th>일자</th>
+          <th>기사</th>
+          <th>거래처·장비</th>
+          <th>업무 내용</th>
+          <th class="num">시간</th>
+        </tr>
+        ${rows.map(log => {
+          const customer = getCustomer(log.customerId);
+          const device = getDevice(log.deviceId);
+
+          return `<tr>
+            <td>${esc(log.date)}</td>
+            <td>${esc(log.technician)}</td>
+            <td>
+              ${esc(customer ? customer.name : "")}<br>
+              <small>${esc(device ? device.model : "")}</small>
+            </td>
+            <td>
+              ${esc(log.title)}<br>
+              <small>${esc(log.action)}</small>
+            </td>
+            <td class="num">${log.minutes ? num(log.minutes) + "분" : "-"}</td>
+          </tr>`;
+        }).join("")}
+      </table>
+    </div>`;
+  }
+
+  function reportCenter(customerOnly) {
+    ensureReportData();
+
+    const customerId = customerOnly
+      ? state.customer.id
+      : reportFilter.customerId;
+
+    const usage = filteredUsage(
+      customerId,
+      reportFilter.deviceId,
+      reportFilter.from,
+      reportFilter.to
+    );
+
+    const services = filteredService(
+      customerId,
+      reportFilter.deviceId,
+      reportFilter.from,
+      reportFilter.to
+    );
+
+    const logs = filteredWorkLogs(
+      customerId,
+      reportFilter.deviceId,
+      reportFilter.from,
+      reportFilter.to
+    );
+
+    const summary = usageSummary(usage);
+    const tab = state.sub || "usage";
+
+    return `${topBar(customerOnly ? "사용량·청구 조회" : "통합 보고서")}
+      <main class="screen">
+        ${reportFilterCard(customerOnly)}
+
+        <div class="grid3">
+          <div class="metric">
+            <small>흑백 사용량</small>
+            <strong>${num(summary.mono)}매</strong>
+          </div>
+          <div class="metric">
+            <small>컬러 사용량</small>
+            <strong>${num(summary.color)}매</strong>
+          </div>
+          <div class="metric">
+            <small>청구 합계</small>
+            <strong style="font-size:16px">${money(summary.total)}</strong>
+          </div>
+        </div>
+
+        <div class="tab-row">
+          <button class="chip ${tab === "usage" ? "on" : ""}" onclick="setSub('usage')">
+            사용량·청구
+          </button>
+          <button class="chip ${tab === "service" ? "on" : ""}" onclick="setSub('service')">
+            서비스 이력
+          </button>
+          <button class="chip ${tab === "worklog" ? "on" : ""}" onclick="setSub('worklog')">
+            업무일지
+          </button>
+        </div>
+
+        <div class="actions">
+          <button class="btn secondary" onclick="exportCurrentReportCSV('${tab}',${customerOnly})">
+            엑셀용 CSV
+          </button>
+          <button class="btn outline" onclick="printCurrentReport('${tab}',${customerOnly})">
+            인쇄·PDF
+          </button>
+        </div>
+
+        <div style="height:12px"></div>
+
+        ${tab === "usage"
+          ? reportUsageTable(usage)
+          : tab === "service"
+          ? reportServiceTable(services)
+          : reportWorkLogTable(logs)}
+
+        ${tab === "usage" ? `
+          <section class="card">
+            <div class="title">청구금액 합계</div>
+            <div class="kv"><span>공급가액</span><b>${money(summary.supply)}</b></div>
+            <div class="kv"><span>부가세</span><b>${money(summary.vat)}</b></div>
+            <div class="line"></div>
+            <div class="row" style="font-size:18px">
+              <strong>합계</strong>
+              <strong>${money(summary.total)}</strong>
+            </div>
+          </section>
+          <div class="notice">
+            장비별 기본료와 기본매수는 거래처에 등록된 장비 수로 균등 배분했습니다.
+            정식 운영에서는 계약마다 장비별 요금 기준을 별도로 저장해야 합니다.
+          </div>
+        ` : ""}
+      </main>`;
+  }
+
+  function csvCell(value) {
+    const text = String(value == null ? "" : value).replace(/"/g, '""');
+    return `"${text}"`;
+  }
+
+  function downloadReportCSV(filename, rows) {
+    const csv = "\uFEFF" + rows
+      .map(row => row.map(csvCell).join(","))
+      .join("\r\n");
+
+    const blob = new Blob([csv], {
+      type: "text/csv;charset=utf-8"
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function exportCurrentReportCSV(type, customerOnly) {
+    const customerId = customerOnly
+      ? state.customer.id
+      : reportFilter.customerId;
+
+    let rows;
+    let name;
+
+    if (type === "usage") {
+      const records = filteredUsage(
+        customerId,
+        reportFilter.deviceId,
+        reportFilter.from,
+        reportFilter.to
+      );
+
+      rows = [[
+        "청구월", "거래처", "모델", "일련번호",
+        "흑백 사용량", "컬러 사용량", "총카운터",
+        "기본료", "흑백 초과요금", "컬러 초과요금",
+        "공급가액", "부가세", "청구금액"
+      ]];
+
+      records.forEach(record => {
+        const device = getDevice(record.deviceId);
+        const customer = device ? getCustomer(device.customerId) : null;
+        const charge = deviceCharge(record);
+
+        rows.push([
+          record.month,
+          customer ? customer.name : "",
+          device ? device.model : "",
+          device ? device.serial : "",
+          record.mono,
+          record.color,
+          record.totalCounter,
+          charge.base,
+          charge.monoCharge,
+          charge.colorCharge,
+          charge.supply,
+          charge.vat,
+          charge.total
+        ]);
+      });
+
+      name = "장비별-사용량-청구금액";
+    } else if (type === "service") {
+      const services = filteredService(
+        customerId,
+        reportFilter.deviceId,
+        reportFilter.from,
+        reportFilter.to
+      );
+
+      rows = [[
+        "일자", "거래처", "모델", "일련번호",
+        "접수 증상", "담당 기사", "상태", "처리 내용", "사용 부품"
+      ]];
+
+      services.forEach(job => {
+        const customer = getCustomer(job.customerId);
+        const device = getDevice(job.deviceId);
+        const techJob = state.technician.jobs.find(t => t.id === job.id);
+        const report = techJob && techJob.report;
+
+        rows.push([
+          job.date,
+          customer ? customer.name : "",
+          device ? device.model : "",
+          device ? device.serial : "",
+          job.symptom,
+          job.technician,
+          job.status,
+          report ? report.action : "",
+          report && report.parts
+            ? report.parts.map(part => `${part.name} ${part.qty}개`).join(", ")
+            : ""
+        ]);
+      });
+
+      name = "기기별-서비스이력";
+    } else {
+      const logs = filteredWorkLogs(
+        customerId,
+        reportFilter.deviceId,
+        reportFilter.from,
+        reportFilter.to
+      );
+
+      rows = [[
+        "일자", "기사", "거래처", "모델",
+        "일련번호", "업무 제목", "처리 내용", "상태", "소요 시간(분)"
+      ]];
+
+      logs.forEach(log => {
+        const customer = getCustomer(log.customerId);
+        const device = getDevice(log.deviceId);
+
+        rows.push([
+          log.date,
+          log.technician,
+          customer ? customer.name : "",
+          device ? device.model : "",
+          device ? device.serial : "",
+          log.title,
+          log.action,
+          log.status,
+          log.minutes
+        ]);
+      });
+
+      name = "기사-업무일지";
+    }
+
+    downloadReportCSV(
+      `${name}-${reportFilter.from}-${reportFilter.to}.csv`,
+      rows
+    );
+
+    toast("엑셀용 CSV 파일을 저장했습니다");
+  }
+
+  function printEscape(value) {
+    return String(value == null ? "" : value)
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;");
+  }
+
+  function printableUsage(records) {
+    const summary = usageSummary(records);
+
+    return `
+      <table>
+        <thead>
+          <tr>
+            <th>월</th>
+            <th>거래처</th>
+            <th>장비</th>
+            <th>일련번호</th>
+            <th class="num">흑백</th>
+            <th class="num">컬러</th>
+            <th class="num">공급가</th>
+            <th class="num">부가세</th>
+            <th class="num">청구액</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${records.map(record => {
+            const device = getDevice(record.deviceId);
+            const customer = device ? getCustomer(device.customerId) : null;
+            const charge = deviceCharge(record);
+
+            return `<tr>
+              <td>${printEscape(record.month)}</td>
+              <td>${printEscape(customer ? customer.name : "")}</td>
+              <td>${printEscape(device ? device.model : "")}</td>
+              <td>${printEscape(device ? device.serial : "")}</td>
+              <td class="num">${num(record.mono)}</td>
+              <td class="num">${num(record.color)}</td>
+              <td class="num">${num(charge.supply)}</td>
+              <td class="num">${num(charge.vat)}</td>
+              <td class="num">${num(charge.total)}</td>
+            </tr>`;
+          }).join("")}
+          <tr class="total">
+            <td colspan="4">합계</td>
+            <td class="num">${num(summary.mono)}</td>
+            <td class="num">${num(summary.color)}</td>
+            <td class="num">${num(summary.supply)}</td>
+            <td class="num">${num(summary.vat)}</td>
+            <td class="num">${num(summary.total)}</td>
+          </tr>
+        </tbody>
+      </table>`;
+  }
+
+  function printableService(rows) {
+    return `
+      <table>
+        <thead>
+          <tr>
+            <th>일자</th>
+            <th>거래처</th>
+            <th>장비</th>
+            <th>접수 증상</th>
+            <th>기사</th>
+            <th>상태</th>
+            <th>처리 내용</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map(job => {
+            const customer = getCustomer(job.customerId);
+            const device = getDevice(job.deviceId);
+            const techJob = state.technician.jobs.find(t => t.id === job.id);
+            const report = techJob && techJob.report;
+
+            return `<tr>
+              <td>${printEscape(job.date)}</td>
+              <td>${printEscape(customer ? customer.name : "")}</td>
+              <td>
+                ${printEscape(device ? device.model : "")}<br>
+                ${printEscape(device ? device.serial : "")}
+              </td>
+              <td>${printEscape(job.symptom)}</td>
+              <td>${printEscape(job.technician)}</td>
+              <td>${printEscape(job.status)}</td>
+              <td>${printEscape(report ? report.action : "미등록")}</td>
+            </tr>`;
+          }).join("")}
+        </tbody>
+      </table>`;
+  }
+
+  function printableWorkLog(rows) {
+    return `
+      <table>
+        <thead>
+          <tr>
+            <th>일자</th>
+            <th>기사</th>
+            <th>거래처</th>
+            <th>장비</th>
+            <th>업무 내용</th>
+            <th>상태</th>
+            <th class="num">시간</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map(log => {
+            const customer = getCustomer(log.customerId);
+            const device = getDevice(log.deviceId);
+
+            return `<tr>
+              <td>${printEscape(log.date)}</td>
+              <td>${printEscape(log.technician)}</td>
+              <td>${printEscape(customer ? customer.name : "")}</td>
+              <td>${printEscape(device ? device.model : "")}</td>
+              <td>
+                <b>${printEscape(log.title)}</b><br>
+                ${printEscape(log.action)}
+              </td>
+              <td>${printEscape(log.status)}</td>
+              <td class="num">${log.minutes ? num(log.minutes) + "분" : "-"}</td>
+            </tr>`;
+          }).join("")}
+        </tbody>
+      </table>`;
+  }
+
+  function printCurrentReport(type, customerOnly) {
+    const customerId = customerOnly
+      ? state.customer.id
+      : reportFilter.customerId;
+
+    let title;
+    let content;
+
+    if (type === "usage") {
+      title = "장비별 기간 사용량 및 청구금액";
+      content = printableUsage(filteredUsage(
+        customerId,
+        reportFilter.deviceId,
+        reportFilter.from,
+        reportFilter.to
+      ));
+    } else if (type === "service") {
+      title = "기기별 서비스 이력";
+      content = printableService(filteredService(
+        customerId,
+        reportFilter.deviceId,
+        reportFilter.from,
+        reportFilter.to
+      ));
+    } else {
+      title = "기사 업무일지";
+      content = printableWorkLog(filteredWorkLogs(
+        customerId,
+        reportFilter.deviceId,
+        reportFilter.from,
+        reportFilter.to
+      ));
+    }
+
+    const customer = customerId ? getCustomer(customerId) : null;
+    const device = reportFilter.deviceId
+      ? getDevice(reportFilter.deviceId)
+      : null;
+
+    const html = `<!doctype html>
+      <html lang="ko">
+      <head>
+        <meta charset="utf-8">
+        <title>${printEscape(title)}</title>
+        <style>
+          @page{size:A4 landscape;margin:12mm}
+          *{box-sizing:border-box}
+          body{font-family:Arial,"Noto Sans KR",sans-serif;color:#172033;margin:0}
+          h1{font-size:22px;margin:0 0 7px}
+          .meta{font-size:12px;color:#596579;margin-bottom:18px;line-height:1.6}
+          table{width:100%;border-collapse:collapse;font-size:11px}
+          th,td{border:1px solid #cfd6e2;padding:7px;vertical-align:top}
+          th{background:#eef3fb;text-align:left}
+          .num{text-align:right;white-space:nowrap}
+          .total td{font-weight:700;background:#f5f7fa}
+          .footer{margin-top:15px;font-size:10px;color:#6b7280}
+          @media print{button{display:none}}
+        </style>
+      </head>
+      <body>
+        <h1>${printEscape(title)}</h1>
+        <div class="meta">
+          조회 기간: ${printEscape(reportFilter.from)} ~ ${printEscape(reportFilter.to)}<br>
+          거래처: ${printEscape(customer ? customer.name : "전체 거래처")} ·
+          장비: ${printEscape(device ? `${device.model} / ${device.serial}` : "전체 장비")}<br>
+          출력 일시: ${printEscape(new Date().toLocaleString("ko-KR"))}
+        </div>
+        ${content}
+        <div class="footer">
+          Count 통합 데모 · 인쇄 화면에서 프린터를 선택하거나 ‘PDF로 저장’을 선택하세요.
+        </div>
+        <script>
+          window.onload=function(){
+            setTimeout(function(){window.print();},300);
+          };
+        <\/script>
+      </body>
+      </html>`;
+
+    const printWindow = window.open("", "_blank");
+
+    if (!printWindow) {
+      return toast("인쇄 창을 열 수 없습니다. 팝업 허용 후 다시 시도하세요");
+    }
+
+    printWindow.document.open();
+    printWindow.document.write(html);
+    printWindow.document.close();
+  }
+
+  function openUsageEntry(deviceId) {
+    const device = getDevice(deviceId || state.admin.devices[0]?.id);
+    if (!device) return toast("등록된 장비가 없습니다");
+
+    sheet(`<h2>월 검침 입력</h2>
+      <p class="sub">
+        ${esc(device.model)}<br>
+        ${esc(device.serial)}
+      </p>
+
+      <form onsubmit="saveUsageEntry(event)">
+        <section class="card" style="box-shadow:none">
+          <label>장비</label>
+          <select name="deviceId" onchange="openUsageEntry(this.value)">
+            ${state.admin.devices.map(item => {
+              const customer = getCustomer(item.customerId);
+              return `<option value="${item.id}" ${item.id === device.id ? "selected" : ""}>
+                ${esc(customer ? customer.name : "")} · ${esc(item.model)} · ${esc(item.serial)}
+              </option>`;
+            }).join("")}
+          </select>
+
+          <label>검침 월</label>
+          <input name="month" type="month" value="2026-12" required>
+
+          <label>흑백 사용량</label>
+          <input name="mono" inputmode="numeric" value="0" required>
+
+          <label>컬러 사용량</label>
+          <input name="color" inputmode="numeric" value="0" required>
+
+          <label>누적 총카운터</label>
+          <input name="totalCounter" inputmode="numeric" value="${device.counter || 0}" required>
+        </section>
+
+        <button class="btn primary" type="submit">검침 저장</button>
+        <button class="btn outline" type="button" style="margin-top:8px" onclick="closeSheet()">
+          취소
+        </button>
+      </form>`);
+  }
+
+  function saveUsageEntry(event) {
+    event.preventDefault();
+
+    const form = new FormData(event.target);
+    const deviceId = String(form.get("deviceId"));
+    const month = String(form.get("month"));
+    const mono = Number(String(form.get("mono") || "0").replace(/\D/g, ""));
+    const color = Number(String(form.get("color") || "0").replace(/\D/g, ""));
+    const totalCounter = Number(
+      String(form.get("totalCounter") || "0").replace(/\D/g, "")
+    );
+
+    let record = state.admin.usageHistory.find(
+      item => item.deviceId === deviceId && item.month === month
+    );
+
+    if (!record) {
+      record = {
+        id: nextId("U"),
+        deviceId,
+        month
+      };
+      state.admin.usageHistory.push(record);
+    }
+
+    Object.assign(record, {
+      mono,
+      color,
+      totalCounter,
+      source: "수동 검침"
+    });
+
+    const device = getDevice(deviceId);
+    if (device && totalCounter >= Number(device.counter || 0)) {
+      device.counter = totalCounter;
+      device.lastSeen = "월 검침 입력";
+    }
+
+    saveState();
+    closeSheet();
+    render();
+    toast(`${monthLabel(month)} 검침을 저장했습니다`);
+  }
+
+  function openWorkLogEntry() {
+    const jobs = state.admin.assignments;
+
+    sheet(`<h2>업무일지 작성</h2>
+      <form onsubmit="saveWorkLogEntry(event)">
+        <section class="card" style="box-shadow:none">
+          <label>일자</label>
+          <input name="date" type="date" value="${TODAY}" required>
+
+          <label>A/S 작업</label>
+          <select name="jobId" onchange="fillWorkLogDevice(this.value)">
+            <option value="">직접 선택</option>
+            ${jobs.map(job => {
+              const customer = getCustomer(job.customerId);
+              const device = getDevice(job.deviceId);
+              return `<option value="${job.id}">
+                ${esc(customer ? customer.name : "")} · ${esc(device ? device.model : "")} · ${esc(job.symptom)}
+              </option>`;
+            }).join("")}
+          </select>
+
+          <label>거래처</label>
+          <select name="customerId" id="workCustomer" onchange="refreshWorkDeviceOptions(this.value)">
+            ${state.admin.customers.map(customer =>
+              `<option value="${customer.id}">${esc(customer.name)}</option>`
+            ).join("")}
+          </select>
+
+          <label>장비</label>
+          <select name="deviceId" id="workDevice">
+            ${state.admin.devices.map(device =>
+              `<option value="${device.id}">${esc(device.model)} · ${esc(device.serial)}</option>`
+            ).join("")}
+          </select>
+
+          <label>담당 기사</label>
+          <input name="technician" value="김민수" required>
+
+          <label>업무 제목</label>
+          <input name="title" placeholder="예: 급지 불량 점검" required>
+
+          <label>처리 내용</label>
+          <textarea name="action" placeholder="점검 및 처리 내용을 입력하세요" required></textarea>
+
+          <label>소요 시간(분)</label>
+          <input name="minutes" inputmode="numeric" value="60">
+        </section>
+
+        <button class="btn primary" type="submit">업무일지 저장</button>
+        <button class="btn outline" type="button" style="margin-top:8px" onclick="closeSheet()">
+          취소
+        </button>
+      </form>`);
+  }
+
+  function fillWorkLogDevice(jobId) {
+    const job = state.admin.assignments.find(item => item.id === jobId);
+    if (!job) return;
+
+    const customerSelect = document.getElementById("workCustomer");
+    if (customerSelect) customerSelect.value = job.customerId;
+
+    refreshWorkDeviceOptions(job.customerId, job.deviceId);
+  }
+
+  function refreshWorkDeviceOptions(customerId, selectedDeviceId) {
+    const select = document.getElementById("workDevice");
+    if (!select) return;
+
+    select.innerHTML = devicesForCustomer(customerId).map(device =>
+      `<option value="${device.id}" ${device.id === selectedDeviceId ? "selected" : ""}>
+        ${esc(device.model)} · ${esc(device.serial)}
+      </option>`
+    ).join("");
+  }
+
+  function saveWorkLogEntry(event) {
+    event.preventDefault();
+
+    const form = new FormData(event.target);
+    const jobId = String(form.get("jobId") || "");
+
+    state.admin.workLogs.push({
+      id: nextId("WL"),
+      date: String(form.get("date")),
+      technician: String(form.get("technician")),
+      customerId: String(form.get("customerId")),
+      deviceId: String(form.get("deviceId")),
+      jobId,
+      title: String(form.get("title")),
+      action: String(form.get("action")),
+      status: "작성 완료",
+      minutes: Number(String(form.get("minutes") || "0").replace(/\D/g, ""))
+    });
+
+    saveState();
+    closeSheet();
+    render();
+    toast("업무일지를 저장했습니다");
+  }
+
+  /* 관리자 보고서 경로 추가 */
+  const previousAdminRouteV23 = adminRoute;
+  adminRoute = function () {
+    if (state.route === "reports") return reportCenter(false);
+    return previousAdminRouteV23();
+  };
+
+  /* 고객 보고서 경로 추가 */
+  const previousCustomerRouteV23 = customerRoute;
+  customerRoute = function () {
+    if (state.route === "usageReport") return reportCenter(true);
+    return previousCustomerRouteV23();
+  };
+
+  /* 관리자 대시보드에 보고서 바로가기 추가 */
+  const previousAdminDashboardV23 = adminDashboard;
+  adminDashboard = function () {
+    let html = previousAdminDashboardV23();
+
+    const button = `
+      <button class="menu-card" onclick="go('reports',null,'usage')">
+        <div class="ic">▥</div>
+        <b>통합 보고서</b>
+        <span>사용량·청구·서비스·업무일지</span>
+      </button>`;
+
+    html = html.replace(
+      '<button class="menu-card" onclick="go(\'accounting\',null,\'pl\')">',
+      button + '<button class="menu-card" onclick="go(\'accounting\',null,\'pl\')">'
+    );
+
+    return html;
+  };
+
+  /* 고객 홈에 사용량·청구 조회 추가 */
+  const previousCustomerHomeV23 = customerHome;
+  customerHome = function () {
+    let html = previousCustomerHomeV23();
+
+    const card = `
+      <section class="card tap" onclick="go('usageReport',null,'usage')">
+        <div class="row">
+          <div class="grow">
+            <div class="title">기간별 사용량·청구금액</div>
+            <div class="sub">
+              장비별 흑백·컬러 사용량, 청구금액과 서비스 이력을 확인합니다.
+            </div>
+          </div>
+          <span style="font-size:24px;color:var(--brand)">›</span>
+        </div>
+      </section>`;
+
+    return html.replace(
+      '<button class="btn primary" onclick="go(\'serviceNew\')">',
+      card + '<button class="btn primary" onclick="go(\'serviceNew\')">'
+    );
+  };
+
+  /*
+    v2.2.1이 바꾼 설정 화면을 다시 확장합니다.
+    관리자에게 보고서, 검침 입력, 업무일지 버튼을 표시합니다.
+  */
+  const previousSettingsScreenV23 = settingsScreen;
+  settingsScreen = function () {
+    let html = previousSettingsScreenV23();
+
+    if (state.role !== "admin") return html;
+
+    const tools = `
+      <section class="card">
+        <div class="title">사용량·서비스 관리</div>
+        <div class="sub">
+          장비별 검침, 청구 보고서, 서비스 이력과 기사 업무일지를 관리합니다.
+        </div>
+
+        <button class="btn primary" style="margin-top:12px"
+          onclick="go('reports',null,'usage')">
+          통합 보고서 열기
+        </button>
+
+        <div class="actions">
+          <button class="btn secondary" onclick="openUsageEntry()">
+            월 검침 입력
+          </button>
+          <button class="btn outline" onclick="openWorkLogEntry()">
+            업무일지 작성
+          </button>
+        </div>
+      </section>`;
+
+    return html.replace(
+      '<div class="grid2">',
+      tools + '<div class="grid2">'
+    ).replace(
+      /<div class="kv"><span>앱 버전<\/span><b>[^<]+<\/b><\/div>/,
+      `<div class="kv"><span>앱 버전</span><b>${REPORT_VERSION}</b></div>`
+    );
+  };
+
+  window.setReportFilter = setReportFilter;
+  window.exportCurrentReportCSV = exportCurrentReportCSV;
+  window.printCurrentReport = printCurrentReport;
+  window.openUsageEntry = openUsageEntry;
+  window.saveUsageEntry = saveUsageEntry;
+  window.openWorkLogEntry = openWorkLogEntry;
+  window.fillWorkLogDevice = fillWorkLogDevice;
+  window.refreshWorkDeviceOptions = refreshWorkDeviceOptions;
+  window.saveWorkLogEntry = saveWorkLogEntry;
+
+  ensureReportData();
+  render();
+
+  console.log("Count 보고서 모듈", REPORT_VERSION);
+})();
+  </script>
 </body>
 </html>
