@@ -1,4 +1,4 @@
-name: Build Android APK
+ㅡname: Build Android APK
 
 on:
   workflow_dispatch:
@@ -83,13 +83,4 @@ jobs:
           retention-days: 30
           compression-level: 0
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: Count-integrated-demo-APK
-          path: |
-            Count-integrated-demo-debug.apk
-            Count-integrated-demo-debug.apk.sha256
-          if-no-files-found: error
-          retention-days: 30
-          compression-level: 0
+      
